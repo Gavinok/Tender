@@ -17,6 +17,7 @@ module Places (
 
 import Control.Applicative ((<|>))
 import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad ((>=>))
 import Data.Aeson (Value, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types qualified as AT
@@ -42,7 +43,8 @@ import Network.HTTP.Simple (
     setRequestQueryString,
  )
 import Provider (Provider (..))
-import Restaurant (Author (..), Loc (..), Photo (..), PhotoSource (..), Price (..), Restaurant (..), Review (..), Source (..), Summary (..), maxMoreCategories, metres)
+import Restaurant (Author (..), Loc (..), Photo (..), PhotoSource (..), Price (..), PriceRange (..), Restaurant (..), Review (..), Source (..), Summary (..), maxMoreCategories, metres)
+import Text.Read (readMaybe)
 import Vibe (Chip, Found (..), Place (..), Search (..), allChips, chipFields, chipId, priceLevels, queryTerms, wantsOpenNow)
 
 newtype PlacesKey = PlacesKey BS.ByteString
@@ -300,21 +302,17 @@ parsePlaces = withObject "SearchNearbyResponse" $ \o ->
 {- | Google's range for a meal as Maps shows it, e.g. "$20–30", or "$100+"
 when there's no top end
 -}
-parsePriceRange :: Value -> AT.Parser Text
+parsePriceRange :: Value -> AT.Parser PriceRange
 parsePriceRange = withObject "PriceRange" $ \r -> do
     start <- r .: "startPrice"
-    from <- start .: "units"
+    from <- start .: "units" >>= whole
     currency <- start .: "currencyCode"
-    to <- r .:? "endPrice" >>= traverse (.: "units")
-    pure (currencySymbol currency <> from <> maybe "+" ("–" <>) to)
+    to <- r .:? "endPrice" >>= traverse ((.: "units") >=> whole)
+    pure (PriceRange from to currency)
   where
-    currencySymbol :: Text -> Text
-    currencySymbol c
-        | c `elem` ["USD", "CAD", "AUD", "NZD", "MXN"] = "$"
-        | c == "EUR" = "€"
-        | c == "GBP" = "£"
-        | c == "JPY" = "¥"
-        | otherwise = c <> " "
+    -- Google sends whole units as a string, e.g. "20"
+    whole :: Text -> AT.Parser Int
+    whole t = maybe (fail ("Not a whole number: " <> T.unpack t)) pure (readMaybe (T.unpack t))
 
 priceFromLevel :: Text -> Maybe Price
 priceFromLevel = \case

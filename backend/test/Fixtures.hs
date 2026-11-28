@@ -19,7 +19,7 @@ pho =
         (Just "https://maps.google.com/?cid=1")
         (Just 4.5)
         (Just Moderate)
-        (Just "$20–30")
+        (Just (PriceRange 20 (Just 30) "CAD"))
         (Just "Vietnamese Restaurant")
         ["Bar"]
         [ Photo (GooglePhoto "places/ChIJ1/photos/p1") (Just (Author "Sam" (Just "https://maps.google.com/contrib/1")))

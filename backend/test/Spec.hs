@@ -115,7 +115,7 @@ main = hspec $ do
                         (Just "https://maps.google.com/?cid=1")
                         (Just 4.5)
                         (Just Moderate)
-                        (Just "$20–30")
+                        (Just (PriceRange 20 (Just 30) "CAD"))
                         (Just "Vietnamese Restaurant")
                         ["Bar", "Noodle shop"]
                         [Photo (GooglePhoto "places/ChIJ1/photos/AbC-1_x") (Just (Author "Sam" (Just "https://maps.google.com/maps/contrib/1")))]
@@ -143,7 +143,8 @@ main = hspec $ do
             map summary <$> parse body `shouldBe` Right [Just (Summary "Cosy cafe." Nothing)]
         it "reads Google's price range, open-ended when there's no top end" $ do
             let body = "{\"places\": [{\"id\": \"P\", \"displayName\": {\"text\": \"Steak\"}, \"location\": {\"latitude\": 1, \"longitude\": 2}, \"priceRange\": {\"startPrice\": {\"currencyCode\": \"EUR\", \"units\": \"100\"}}}]}"
-            map priceRange <$> parse body `shouldBe` Right [Just "€100+"]
+            map priceRange <$> parse body `shouldBe` Right [Just (PriceRange 100 Nothing "EUR")]
+            priceRangeText (PriceRange 100 Nothing "EUR") `shouldBe` "€100+"
         it "sends the price range as the price, or the level without one" $ do
             let price' r = case toJSON r of
                     Object o -> KM.lookup "price" o
