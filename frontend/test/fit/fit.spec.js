@@ -80,7 +80,7 @@ for (const phone of PHONES) {
 
     test("swiping's Like and Nope fit, with a notice showing", async ({ page }) => {
       await page.getByRole("button", { name: "Start swiping" }).click();
-      const nope = page.getByRole("button", { name: "Nope" });
+      const nope = page.getByRole("button", { name: "Nope", exact: true });
       await nope.click();
       // Everyone's avatar is in the header, and the failed swipe brings up
       // the offline notice, the longest one
@@ -90,7 +90,9 @@ for (const phone of PHONES) {
       await page.mouse.move(0, 0);
       test.info().annotations.push({ type: "overflow", description: `${String(await overflow(page))}px` });
       await fitsAndTaps(nope);
-      await fitsAndTaps(page.getByRole("button", { name: "Like" }));
+      await fitsAndTaps(page.getByRole("button", { name: "Like", exact: true }));
+      // Undo too, dimmed here as the swipe is waiting to be sent
+      await fitsAndTaps(page.getByRole("button", { name: "Undo nope on" }));
       await noSideways(page);
     });
 
@@ -103,7 +105,7 @@ for (const phone of PHONES) {
         await route.fulfill({ status: OK, contentType: "application/json", body: JSON.stringify({ matches: [restaurant], othersLiked: [], people: [] }) });
       });
       await page.getByRole("button", { name: "Start swiping" }).click();
-      await page.getByRole("button", { name: "Like" }).click();
+      await page.getByRole("button", { name: "Like", exact: true }).click();
       const heading = page.getByText("It's a match!", { exact: true });
       await heading.waitFor();
       // Past the entrance animations

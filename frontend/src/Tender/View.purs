@@ -2,7 +2,7 @@ module Tender.View (view) where
 
 import Prelude
 
-import Data.Foldable (foldMap)
+import Data.Foldable (fold, foldMap)
 
 import Data.Array (elem, head, length, null)
 import Data.Int (round)
@@ -10,7 +10,7 @@ import Data.Maybe (Maybe(..), isNothing)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.App (Message(..), Model(..), Screen(..), Swiper)
+import Tender.App (Message(..), Model(..), Screen(..), Swiper, canUndo)
 import Tender.Types (Found, photoUrl)
 import Tender.Vibe (Chip)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
@@ -73,6 +73,24 @@ sessionSheet swiper =
         ]
     ]
 
+-- | Undo, when the newest swipe can be taken back now
+undoIn :: Swiper -> Screen -> Maybe Message
+undoIn swiper screen = if canUndo swiper screen then Just Undo else Nothing
+
+-- | What undo would take back, e.g. "Undo nope on Pho Real"
+undoLabel :: Swiper -> String
+undoLabel swiper = case head swiper.history of
+  Just swipe
+    | swipe.matched -> "Can't undo a match on " <> swipe.restaurant.name
+    | otherwise -> fold [ "Undo ", if swipe.liked then "like" else "nope", " on ", swipe.restaurant.name ]
+  Nothing -> "Nothing to undo"
+
+-- | Read out when a swipe is taken back, as the card's return is only seen
+broughtBack :: forall a. Swiper -> Html a
+broughtBack swiper =
+  HE.p [ HA.class' "sr-only", HA.createAttribute "role" "status" ]
+    [ HE.text (foldMap (\swipe -> "Brought back " <> swipe.restaurant.name) swiper.returned) ]
+
 -- | The most important notice, if any: unsent swipes stay until they're
 -- | sent, while the location warning can be dismissed
 notice :: Swiper -> Html Message
@@ -122,6 +140,7 @@ view (Active swiper screen) =
             _ -> Nothing
         )
     , notice swiper
+    , broughtBack swiper
     ]
       <>
         [ case screen of
@@ -131,6 +150,7 @@ view (Active swiper screen) =
                 { startOver: NewSession
                 , waiting: waitingOn swiper.people
                 , ceiling: swiper.ceiling
+                , undo: undoIn swiper screen
                 , further:
                     if swiper.radius < swiper.maxRadius then
                       Just { label: "Search further (up to " <> km (min swiper.maxRadius (swiper.radius * 2.0)) <> ")", search: SearchFurther }
@@ -140,8 +160,8 @@ view (Active swiper screen) =
               HE.div [ HA.class' "flex max-h-[52rem] min-h-0 flex-1 flex-col gap-4" ]
                 -- The card is keyed so each restaurant gets a fresh element. Flame
                 -- needs keyed elements kept apart from unkeyed siblings.
-                [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.vibe, photo: swiper.photo, toggleDetails: ToggleDetails } r ]
-                , actionBar { nope: Dislike, like: Like }
+                [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.vibe, photo: swiper.photo, toggleDetails: ToggleDetails, returned: _.liked <$> swiper.returned } r ]
+                , actionBar { nope: Dislike, like: Like, undo: undoIn swiper screen, undoLabel: undoLabel swiper }
                 -- Start loading the next photo so it's there when this card goes
                 , HE.div [ HA.class' "hidden" ]
                     (map (\url -> HE.img [ HA.src url, HA.alt "" ]) (foldMap pure (head swiper.upcoming >>= (_.photos >>> head) >>= photoUrl)))

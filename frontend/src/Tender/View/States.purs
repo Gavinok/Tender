@@ -79,8 +79,8 @@ details r = case r.rating, r.price of
           <> foldMap (\p -> [ HE.span_ [ HE.text p ] ]) r.price
       )
 
-outOfRestaurants :: forall a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int } -> Html a
-outOfRestaurants matches { startOver, waiting, further, ceiling } =
+outOfRestaurants :: forall a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int, undo :: Maybe a } -> Html a
+outOfRestaurants matches { startOver, waiting, further, ceiling, undo } =
   HE.div [ HA.class' "flex flex-1 flex-col items-center justify-center gap-5 text-center" ]
     [ badge Utensils "bg-brand-100 text-brand-500"
     , HE.h1 [ HA.class' "text-3xl font-display" ] [ HE.text "That's everything nearby" ]
@@ -96,6 +96,8 @@ outOfRestaurants matches { startOver, waiting, further, ceiling } =
           ]
     , HE.div [ HA.class' "flex flex-col items-center gap-3" ]
         ( foldMap (\f -> [ button Primary (Just MapPin) f.label f.search ]) further
+            -- Swiping the last card away by accident shouldn't end the session
+            <> foldMap (\u -> [ button Secondary (Just UndoArrow) "Undo last swipe" u ]) undo
             <> [ button Secondary (Just Plus) "Start a new session" startOver ]
         )
     ]

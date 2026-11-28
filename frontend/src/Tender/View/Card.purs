@@ -6,7 +6,7 @@ import Data.Foldable (foldMap)
 
 import Data.Array (catMaybes, elem, filter, length, range, take)
 import Data.Int (round, toNumber)
-import Data.Maybe (Maybe(..), maybe)
+import Data.Maybe (Maybe(..), isNothing, maybe)
 import Data.String (joinWith)
 import Flame (Html)
 import Flame.Html.Attribute as HA
@@ -123,12 +123,12 @@ photoArrows count
 -- | it, and a badge when someone else in the group already liked it. The
 -- | rest is in the details sheet. Keyed on the restaurant so each new one
 -- | animates in.
-restaurantCard :: forall a. { likedByOthers :: Boolean, vibe :: Array Chip, photo :: Int, toggleDetails :: a } -> Restaurant -> Html a
-restaurantCard { likedByOthers, vibe, photo, toggleDetails } r =
+restaurantCard :: forall a. { likedByOthers :: Boolean, vibe :: Array Chip, photo :: Int, toggleDetails :: a, returned :: Maybe Boolean } -> Restaurant -> Html a
+restaurantCard { likedByOthers, vibe, photo, toggleDetails, returned } r =
   HE.article
     [ HA.key (show r.id)
     , HA.createAttribute "data-swipe" ""
-    , HA.class' "relative min-h-0 w-full flex-1 animate-card-in cursor-grab touch-none select-none overflow-hidden rounded-[2rem] border-[3px] border-ink bg-brand-200 shadow-card active:cursor-grabbing"
+    , HA.class' ("relative min-h-0 w-full flex-1 " <> entrance <> " cursor-grab touch-none select-none overflow-hidden rounded-[2rem] border-[3px] border-ink bg-brand-200 shadow-card active:cursor-grabbing")
     ]
     [ restaurantPhoto r photo "pointer-events-none absolute inset-0 h-full w-full"
     , photoBars (length r.photos) photo
@@ -166,6 +166,12 @@ restaurantCard { likedByOthers, vibe, photo, toggleDetails } r =
             ]
         ]
     ]
+  where
+  -- A card taken back flies in from the side it left; a new one rises in
+  entrance = case returned of
+    Just true -> "animate-back-right"
+    Just false -> "animate-back-left"
+    Nothing -> "animate-card-in"
 
 -- | Everything else about the restaurant: where and when, every kind of
 -- | place it is, the summary and reviews, and links out
@@ -194,10 +200,23 @@ detailsSheet vibe close r =
         ]
     ]
 
--- | Nope and like, sized for thumbs
-actionBar :: forall a. { nope :: a, like :: a } -> Html a
-actionBar { nope, like } =
-  HE.div [ HA.class' "flex items-center justify-center gap-8" ]
-    [ iconButton { label: "Nope", icon: Close, classes: "h-14 w-14 bg-white text-ink/50 hover:text-ink" } nope
+-- | Nope and like, sized for thumbs, with undo to their left. Undo is always
+-- | there, dimmed when there's nothing to take back, so the buttons never
+-- | move under a thumb; a matching space on the right keeps Nope and Like
+-- | centred.
+actionBar :: forall a. { nope :: a, like :: a, undo :: Maybe a, undoLabel :: String } -> Html a
+actionBar { nope, like, undo, undoLabel } =
+  HE.div [ HA.class' "flex items-center justify-center gap-6" ]
+    [ HE.button
+        ( [ HA.class' "grid h-11 w-11 place-items-center rounded-xl border-2 border-ink bg-white text-ink shadow-pop transition active:translate-y-0.5 active:shadow-none disabled:opacity-30 disabled:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star"
+          , HA.title undoLabel
+          , HA.createAttribute "aria-label" undoLabel
+          , HA.disabled (isNothing undo)
+          ]
+            <> foldMap (pure <<< HA.onClick) undo
+        )
+        [ icon UndoArrow "h-5 w-5" ]
+    , iconButton { label: "Nope", icon: Close, classes: "h-14 w-14 bg-white text-ink/50 hover:text-ink" } nope
     , iconButton { label: "Like", icon: Heart, classes: "h-16 w-16 bg-brand-500 text-white [&_svg]:fill-current" } like
+    , HE.span [ HA.class' "h-11 w-11", HA.createAttribute "aria-hidden" "true" ] []
     ]

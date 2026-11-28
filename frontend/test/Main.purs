@@ -522,6 +522,18 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       let shown id = Just { match: restaurant id, leaving: false }
       step (Active swiper { toast = shown "z", upcoming = [ restaurant "c" ] } (Swiping (restaurant "b"))) (decided "b" false [])
         `shouldEqual` Tuple (Active swiper { toast = shown "z", history = [ nope "b" ] } (Swiping (restaurant "c"))) 0
+    it "offers undo beside Nope and Like, saying what it takes back" do
+      renders (Active swiper (Swiping (restaurant "b"))) "disabled=\"disabled\" aria-label=\"Nothing to undo\""
+      renders (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) "aria-label=\"Undo nope on a\""
+      renders (Active swiper { history = [ yes "a" ] } (Swiping (restaurant "b"))) "aria-label=\"Undo like on a\""
+      renders (Active swiper { history = [ matchedOn "a" ] } (Swiping (restaurant "b"))) "disabled=\"disabled\" aria-label=\"Can&#39;t undo a match on a\""
+    it "offers undo when out of restaurants" do
+      renders (Active swiper { history = [ nope "a" ] } NoneLeft) "Undo last swipe"
+      rendersNot (Active swiper NoneLeft) "Undo last swipe"
+    it "brings a card back from the side it left, and says so" do
+      renders (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) "animate-back-left"
+      renders (Active swiper { returned = Just (yes "a") } (Swiping (restaurant "a"))) "animate-back-right"
+      renders (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) "Brought back a"
     it "shows a toast for a later match over the cards" do
       renders (Active swiper { toast = Just { match: restaurant "a", leaving: false } } (Swiping (restaurant "b"))) "It&#39;s a match: "
       renders (Active swiper { toast = Just { match: restaurant "a", leaving: false } } (Swiping (restaurant "b"))) "aria-label=\"Dismiss\""
