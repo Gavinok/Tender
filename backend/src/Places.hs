@@ -45,15 +45,18 @@ import Network.HTTP.Simple (
 import Provider (Provider (..))
 import Restaurant (Author (..), Loc (..), Photo (..), PhotoSource (..), Price (..), PriceRange (..), Restaurant (..), Review (..), Source (..), Summary (..), maxMoreCategories, metres)
 import Text.Read (readMaybe)
-import Vibe (Chip, Found (..), Place (..), Search (..), allChips, chipFields, chipId, priceLevels, queryTerms, wantsOpenNow)
+import Vibe (Ceiling, Chip, Found (..), Place (..), Search (..), allChips, chipFields, chipId, fitsUnder, priceLevels, queryTerms, wantsOpenNow)
 
 newtype PlacesKey = PlacesKey BS.ByteString
 
 -- | The most popular places nearby, or a text search when the group picked a vibe
 googlePlaces :: PlacesKey -> Provider
-googlePlaces key = Provider "Google Places" $ \(Search l chips radius inner wanted) ->
-    let search centre r = if null chips && isNothing wanted then searchNearby key centre r else searchText key centre wanted chips r
-     in fmap (rankFor chips)
+googlePlaces key = Provider "Google Places" $ \(Search l chips radius inner wanted most) ->
+    let search centre r =
+            if null chips && isNothing wanted && isNothing most
+                then searchNearby key centre r
+                else searchText key centre wanted most chips r
+     in fmap (rankFor chips . filter (maybe (const True) fitsUnder most))
             <$> if inner <= 0
                 then search l radius
                 else ringSearch l inner radius search
@@ -150,8 +153,8 @@ searchNearby key l radius =
             ]
 
 -- | Up to 20 places matching the vibe within the radius in metres
-searchText :: PlacesKey -> Loc -> Maybe Text -> [Chip] -> Double -> IO (Either FetchError [Restaurant])
-searchText key l wanted chips radius =
+searchText :: PlacesKey -> Loc -> Maybe Text -> Maybe Ceiling -> [Chip] -> Double -> IO (Either FetchError [Restaurant])
+searchText key l wanted most chips radius =
     fetchJSON searchTimeout parsePlaces
         $ withKey key [("X-Goog-FieldMask", fieldMask)]
         $ setRequestBodyJSON body
@@ -165,7 +168,7 @@ searchText key l wanted chips radius =
               "locationRestriction" .= object ["rectangle" .= boxAround l radius]
             , "openNow" .= wantsOpenNow chips
             ]
-                <> ["priceLevels" .= levels | let levels = priceLevels chips, not (null levels)]
+                <> ["priceLevels" .= priceLevels c | Just c <- [most]]
 
 -- | The rectangle around a circle of the given radius in metres
 boxAround :: Loc -> Double -> Value

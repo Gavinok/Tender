@@ -1,6 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 
-module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser) where
+module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser) where
 
 import Control.Applicative ((<|>))
 import Control.Exception (bracket)
@@ -29,7 +29,7 @@ import Database.SQLite.Simple (
 import GHC.Generics (Generic)
 import Restaurant (Loc (..), RestaurantId)
 import User qualified as U
-import Vibe (Chip, Place (..), chipFromId, chipId, defaultRadius, maxRadius)
+import Vibe (Ceiling, Chip, Place (..), ceilingDollars, ceilingOf, chipFromId, chipId, defaultRadius, maxRadius)
 
 openDb :: FilePath -> IO Connection
 openDb path = do
@@ -112,6 +112,8 @@ migrations =
       ["CREATE TABLE session_places (session TEXT PRIMARY KEY, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, updated INTEGER NOT NULL DEFAULT 0)"]
     , -- 9: what the group typed they're in the mood for, beside the chips
       ["ALTER TABLE session_vibes ADD COLUMN craving TEXT"]
+    , -- 10: the most a meal can cost a person, in dollars
+      ["ALTER TABLE session_vibes ADD COLUMN ceiling INTEGER"]
     ]
 
 addUserToDb :: Connection -> U.User -> IO ()
@@ -210,6 +212,24 @@ setCraving conn s wanted = withImmediateTransaction conn $ do
             conn
             "INSERT INTO session_vibes (session, chips, craving, updated) VALUES (?, '', ?, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET craving = excluded.craving, updated = excluded.updated"
             (s, wanted)
+
+-- | The most a meal can cost a person, if the group set it
+getCeiling :: Connection -> U.SessionId -> IO (Maybe Ceiling)
+getCeiling conn s = do
+    found <- query conn "SELECT ceiling FROM session_vibes WHERE session = ?" (Only s)
+    pure $ case found of
+        [Only (Just d)] -> ceilingOf d
+        _ -> Nothing
+
+-- | Set or clear the price ceiling. Like the chips, it locks once someone starts swiping.
+setCeiling :: Connection -> U.SessionId -> Maybe Ceiling -> IO ()
+setCeiling conn s most = withImmediateTransaction conn $ do
+    (_, locked) <- getVibe conn s
+    unless locked $
+        execute
+            conn
+            "INSERT INTO session_vibes (session, chips, ceiling, updated) VALUES (?, '', ?, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET ceiling = excluded.ceiling, updated = excluded.updated"
+            (s, ceilingDollars <$> most)
 
 -- | How far the session searches, in metres
 sessionRadius :: Connection -> U.SessionId -> IO Double

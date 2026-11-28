@@ -168,7 +168,7 @@ main = hspec $ do
             order [Patio, Veggie] [with [("patio", False)] "fails", with [] "silent", with [("patio", True), ("veggie", True)] "both", with [("patio", True)] "one"]
                 `shouldBe` ["both", "silent", "one", "fails"]
         it "ignores chips Google has no attribute for, and keeps the order when none apply" $
-            order [Cheap] [with [("patio", False)] "a", with [] "b"] `shouldBe` ["a", "b"]
+            order [DateNight] [with [("patio", False)] "a", with [] "b"] `shouldBe` ["a", "b"]
 
         it "keeps up to two more categories" $ do
             let cat t = "{\"title\": \"" <> t <> "\"}"
@@ -198,13 +198,13 @@ main = hspec $ do
     describe "searchWithFallback" $ do
         let here = Loc 48.43 (-123.35)
             found = [plain OpenStreetMap "a" here]
-            search ps = searchWithFallback (const (pure ())) ps (Search here [] defaultRadius 0 Nothing)
+            search ps = searchWithFallback (const (pure ())) ps (Search here [] defaultRadius 0 Nothing Nothing)
         it "uses the first source that finds something" $
             search [provider "down" (Left (ParseError "boom")), provider "empty" (Right []), provider "osm" (Right found)]
                 `shouldReturn` Just [r{distance = Just 0} | r <- found]
         it "says how far each place is from the search" $ do
             let there = Loc 48.44 (-123.35)
-            result <- searchWithFallback (const (pure ())) [provider "osm" (Right [plain OpenStreetMap "a" there])] (Search here [] defaultRadius 0 Nothing)
+            result <- searchWithFallback (const (pure ())) [provider "osm" (Right [plain OpenStreetMap "a" there])] (Search here [] defaultRadius 0 Nothing Nothing)
             fmap (map (fmap round . distance)) result `shouldBe` Just [Just (1113 :: Int)]
         it "says nothing was found when a source answered with nothing" $
             search [provider "down" (Left (ParseError "boom")), provider "empty" (Right [])] `shouldReturn` Just []
@@ -443,15 +443,30 @@ main = hspec $ do
 
     describe "Vibe" $ do
         it "turns the craving and chips into a text query" $ do
-            queryTerms Nothing [Patio, Drinks, Cheap] `shouldBe` "patio cocktails restaurant"
+            queryTerms Nothing [Patio, Drinks, OpenNow] `shouldBe` "patio cocktails restaurant"
             queryTerms (Just "ramen") [Patio] `shouldBe` "ramen patio restaurant"
         it "tidies a craving, treating blank as none and refusing long ones" $ do
             craving "  spicy   ramen " `shouldBe` Right (Just "spicy ramen")
             craving "   " `shouldBe` Right Nothing
             craving (T.replicate 61 "a") `shouldSatisfy` either (const True) (const False)
-        it "allows the price levels of every price chip picked" $ do
-            priceLevels [Cheap] `shouldBe` ["PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE"]
-            priceLevels [Patio] `shouldBe` []
+        it "only takes the price ceilings on offer" $ do
+            map (fmap ceilingDollars . ceilingOf) [20, 30, 40, 60] `shouldBe` map Just [20, 30, 40, 60]
+            map ceilingOf [0, 25, 100] `shouldBe` [Nothing, Nothing, Nothing]
+        it "asks Google for the levels a place under the ceiling could have" $ do
+            let levels = fmap priceLevels . ceilingOf
+            levels 20 `shouldBe` Just ["PRICE_LEVEL_FREE", "PRICE_LEVEL_INEXPENSIVE"]
+            levels 30 `shouldBe` Just ["PRICE_LEVEL_FREE", "PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE"]
+            levels 40 `shouldBe` levels 30
+            levels 60 `shouldBe` Just ["PRICE_LEVEL_FREE", "PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE", "PRICE_LEVEL_EXPENSIVE"]
+        it "keeps a place only when its whole range is within the ceiling" $ do
+            let costing range = pho{priceRange = range}
+                fits d range = maybe False (`fitsUnder` costing range) (ceilingOf d)
+            fits 30 (Just (PriceRange 20 (Just 30) "CAD")) `shouldBe` True
+            fits 30 (Just (PriceRange 10 (Just 20) "CAD")) `shouldBe` True
+            fits 30 (Just (PriceRange 20 (Just 60) "CAD")) `shouldBe` False
+            fits 60 (Just (PriceRange 100 Nothing "CAD")) `shouldBe` False
+            fits 20 Nothing `shouldBe` True
+
         it "round trips chip ids" $
             map (chipFromId . chipId) allChips `shouldBe` map Just allChips
 
@@ -462,13 +477,35 @@ main = hspec $ do
         it "keeps the latest chips anyone set" $ withTestDb $ \conn -> do
             (s, _) <- sessionWith conn 0
             _ <- setVibe conn s [Patio]
-            setVibe conn s [Drinks, Cheap, Drinks] `shouldReturn` ([Drinks, Cheap], False)
-            getVibe conn s `shouldReturn` ([Drinks, Cheap], False)
+            setVibe conn s [Drinks, Brunch, Drinks] `shouldReturn` ([Drinks, Brunch], False)
+            getVibe conn s `shouldReturn` ([Drinks, Brunch], False)
         it "locks once someone starts swiping" $ withTestDb $ \conn -> do
             (s, _) <- sessionWith conn 0
             _ <- setVibe conn s [Patio]
             _ <- sessionLocation conn s (Just (Loc 48.43 (-123.35)))
-            setVibe conn s [Fancy] `shouldReturn` ([Patio], True)
+            setVibe conn s [Brunch] `shouldReturn` ([Patio], True)
+
+    describe "price ceiling" $ do
+        it "is any price for a new session, and keeps the latest anyone set" $ withTestDb $ \conn -> do
+            (s, _) <- sessionWith conn 0
+            getCeiling conn s `shouldReturn` Nothing
+            setCeiling conn s (ceilingOf 30)
+            fmap ceilingDollars <$> getCeiling conn s `shouldReturn` Just 30
+            setCeiling conn s Nothing
+            getCeiling conn s `shouldReturn` Nothing
+        it "leaves the chips and craving alone" $ withTestDb $ \conn -> do
+            (s, _) <- sessionWith conn 0
+            _ <- setVibe conn s [Patio]
+            setCraving conn s (Just "ramen")
+            setCeiling conn s (ceilingOf 20)
+            getVibe conn s `shouldReturn` ([Patio], False)
+            getCraving conn s `shouldReturn` Just "ramen"
+        it "locks once someone starts swiping" $ withTestDb $ \conn -> do
+            (s, _) <- sessionWith conn 0
+            setCeiling conn s (ceilingOf 20)
+            _ <- sessionLocation conn s (Just (Loc 48.43 (-123.35)))
+            setCeiling conn s (ceilingOf 60)
+            fmap ceilingDollars <$> getCeiling conn s `shouldReturn` Just 20
 
     describe "searching further" $ do
         it "starts at the default radius" $ withTestDb $ \conn -> do
