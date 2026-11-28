@@ -53,6 +53,7 @@ spec = do
         it "restaurants, without a location" $
             "restaurants-request-without-location" `decodesTo` RestaurantsRequest someone Nothing Nothing
         it "a decision" $ "decision-request" `decodesTo` DecisionRequest someone (restaurantId pho) True
+        it "undoing a swipe" $ "undo-request" `decodesTo` UndoRequest someone (restaurantId pho)
         it "a heartbeat" $ "presence-request" `decodesTo` PresenceRequest someone
         it "the vibe" $ "vibe-request" `decodesTo` VibeRequest ["patio", "veggie"]
         it "where they're eating" $ "place-request" `decodesTo` PlaceRequest (Just fernwood)

@@ -24,7 +24,7 @@ import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Effect.Exception (error)
 import Foreign (Foreign)
-import Tender.Api (CeilingRequest, DecisionRequest, DecisionResponse, ErrorResponse, PlaceRequest, PresenceRequest, PresenceResponse, RestaurantsRequest, RestaurantsResponse, VibeRequest)
+import Tender.Api (CeilingRequest, DecisionRequest, DecisionResponse, ErrorResponse, PlaceRequest, PresenceRequest, PresenceResponse, RestaurantsRequest, RestaurantsResponse, VibeRequest, UndoRequest, UndoResponse)
 import Tender.Types (Found, RestaurantId(..), SessionId, UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.Vibe (Vibe)
@@ -48,6 +48,9 @@ spec = describe "contract with the backend" do
     decodes "decision-response" \(r :: DecisionResponse) -> do
       r.matches `shouldEqual` [ RestaurantId "ChIJ1" ]
       map _.status r.people `shouldEqual` [ Status.Swiping, Status.Done, Status.Away ]
+    decodes "undo-response" \(rs :: Array UndoResponse) -> do
+      map _.undone rs `shouldEqual` [ true, false ]
+      map _.matches rs `shouldEqual` [ [], [ RestaurantId "ChIJ1" ] ]
     -- The backend samples every status, so a new one fails to decode here
     decodes "presence-response" \(r :: PresenceResponse) -> do
       map _.status r.people `shouldEqual` [ Status.Swiping, Status.Done, Status.Away ]
@@ -69,6 +72,7 @@ spec = describe "contract with the backend" do
     pins "restaurants-request" ({ user: someone, loc: Just { latitude: 48.43, longitude: -123.35 }, widenFrom: Just 5000.0 } :: RestaurantsRequest)
     pins "restaurants-request-without-location" ({ user: someone, loc: Nothing, widenFrom: Nothing } :: RestaurantsRequest)
     pins "decision-request" ({ user: someone, restaurant: RestaurantId "ChIJ1", liked: true } :: DecisionRequest)
+    pins "undo-request" ({ user: someone, restaurant: RestaurantId "ChIJ1" } :: UndoRequest)
     pins "presence-request" ({ user: someone } :: PresenceRequest)
     pins "vibe-request" ({ chips: [ "patio", "veggie" ] } :: VibeRequest)
     pins "place-request" ({ place: Just { name: "Fernwood", latitude: 48.43, longitude: -123.34 } } :: PlaceRequest)
