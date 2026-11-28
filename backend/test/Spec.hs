@@ -15,6 +15,8 @@ import Database.SQLite.Simple (Connection, Only (..), execute_, query_, withConn
 import Limits (Limit (..), rememberAt, seenAt, spend)
 import Network.HTTP.Simple (parseRequest_, setRequestHeaders)
 import Test.Hspec
+import Test.Hspec.QuickCheck (prop)
+import Test.QuickCheck (ioProperty, (.&&.), (===))
 
 import Contract qualified
 import Data.Set qualified as Set
@@ -424,6 +426,48 @@ main = hspec $ do
             _ <- sessionLocation conn s (Just (Loc 51.04 (-114.1)))
             setPlace conn s (Just fernwood)
             getPlace conn s `shouldReturn` Nothing
+
+    describe "undoDecision" $ do
+        it "forgets a nope, so the restaurant is undecided again" $ withTestDb $ \conn -> do
+            (s, [me]) <- sessionWith conn 1
+            dislike conn me "a"
+            undoDecision conn (User me s) "a" `shouldReturn` Undone
+            decidedBy conn me `shouldReturn` []
+        it "forgets a like nobody else shares" $ withTestDb $ \conn -> do
+            (s, [me, friend]) <- sessionWith conn 2
+            like conn me "a" >> like conn friend "b" >> dislike conn friend "a"
+            undoDecision conn (User me s) "a" `shouldReturn` Undone
+            decidedBy conn me `shouldReturn` []
+        it "keeps a like that's part of a match" $ withTestDb $ \conn -> do
+            (s, [me, friend]) <- sessionWith conn 2
+            like conn me "a" >> like conn friend "a"
+            undoDecision conn (User me s) "a" `shouldReturn` AlreadyMatched
+            decidedBy conn me `shouldReturn` ["a"]
+        it "forgets a nope even on a restaurant others matched on" $ withTestDb $ \conn -> do
+            (s, [me, friend, other]) <- sessionWith conn 3
+            like conn friend "a" >> like conn other "a" >> dislike conn me "a"
+            undoDecision conn (User me s) "a" `shouldReturn` Undone
+        it "doesn't count a like from another session as a match" $ withTestDb $ \conn -> do
+            (s, [me]) <- sessionWith conn 1
+            (_, [stranger]) <- sessionWith conn 1
+            like conn stranger "a" >> like conn me "a"
+            undoDecision conn (User me s) "a" `shouldReturn` Undone
+        it "has nothing to undo without a decision, so a repeat is harmless" $ withTestDb $ \conn -> do
+            (s, [me]) <- sessionWith conn 1
+            undoDecision conn (User me s) "a" `shouldReturn` NothingToUndo
+            dislike conn me "a"
+            undoDecision conn (User me s) "a" `shouldReturn` Undone
+            undoDecision conn (User me s) "a" `shouldReturn` NothingToUndo
+        prop "leaves the user's decisions as they were before the swipe it undoes" $ \(earlier :: [(Int, Bool)]) liked ->
+            ioProperty $ withTestDb $ \conn -> do
+                (s, [me]) <- sessionWith conn 1
+                let others = [(fromString ("r" ++ show i), l) | (i, l) <- earlier, i /= 0]
+                mapM_ (\(r, l) -> recordDecision conn (Decision me r l)) others
+                before <- decidedBy conn me
+                recordDecision conn (Decision me "r0" liked)
+                outcome <- undoDecision conn (User me s) "r0"
+                after <- decidedBy conn me
+                pure (outcome === Undone .&&. after === before)
 
     describe "sessionMembers" $ do
         it "lists everyone in joining order with what they decided on" $ withTestDb $ \conn -> do

@@ -1,6 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 
-module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser) where
+module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
 
 import Control.Applicative ((<|>))
 import Control.Exception (bracket)
@@ -300,6 +300,46 @@ recordDecision conn =
             , "ON CONFLICT (userId, restaurantId) DO UPDATE SET liked = excluded.liked"
             ]
         )
+
+-- | What undoing a decision did
+data Undo
+    = Undone
+    | {- | The decision was a like someone else in the session shares. A match
+      isn't stored, so removing the like would quietly un-match them after
+      they'd been told, so it stays.
+      -}
+      AlreadyMatched
+    | -- | There was no decision to undo, e.g. a repeated request
+      NothingToUndo
+    deriving stock (Eq, Show)
+
+{- | Forget the user's decision on a restaurant, unless it's part of a
+match. Checked and removed in one transaction that takes the write lock
+first, so a like from someone else can't land in between.
+-}
+undoDecision :: Connection -> U.User -> RestaurantId -> IO Undo
+undoDecision conn u r = withImmediateTransaction conn $ do
+    decided <- query conn "SELECT liked FROM decisions WHERE userId = ? AND restaurantId = ?" (U.userId u, r)
+    case decided of
+        [] -> pure NothingToUndo
+        Only liked : _ -> do
+            others <-
+                if liked
+                    then
+                        query
+                            conn
+                            ( mconcat
+                                [ "SELECT count(*) FROM decisions JOIN users ON users.userId = decisions.userId "
+                                , "WHERE users.session = ? AND decisions.restaurantId = ? AND decisions.liked AND decisions.userId != ?"
+                                ]
+                            )
+                            (U.session u, r, U.userId u)
+                    else pure [Only (0 :: Int)]
+            if others /= [Only 0]
+                then pure AlreadyMatched
+                else do
+                    execute conn "DELETE FROM decisions WHERE userId = ? AND restaurantId = ?" (U.userId u, r)
+                    pure Undone
 
 getUser :: Connection -> U.UserId -> IO (Maybe U.User)
 getUser conn u =

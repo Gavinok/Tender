@@ -10,10 +10,12 @@ module Wire (
     PlaceRequest (..),
     PresenceRequest (..),
     DecisionRequest (..),
+    UndoRequest (..),
 
     -- * Responses
     RestaurantsResponse (..),
     DecisionResponse (..),
+    UndoResponse (..),
     PresenceResponse (..),
     Lobby (..),
     ErrorResponse (..),
@@ -86,6 +88,13 @@ data DecisionRequest = DecisionRequest
 
 instance FromJSON DecisionRequest
 
+-- | POST /api/undo: take back this user's decision on a restaurant
+data UndoRequest = UndoRequest U.UserId RestaurantId
+    deriving stock (Eq, Show)
+
+instance FromJSON UndoRequest where
+    parseJSON = withObject "UndoRequest" $ \o -> UndoRequest <$> o .: "user" <*> o .: "restaurant"
+
 -- | POST /api/restaurants
 data RestaurantsResponse = RestaurantsResponse
     { rrRestaurants :: [Restaurant]
@@ -121,6 +130,15 @@ data DecisionResponse = DecisionResponse
 
 instance ToJSON DecisionResponse where
     toJSON r = object ["matches" .= drMatches r, "othersLiked" .= drOthersLiked r, "people" .= drPeople r]
+
+{- | POST /api/undo: whether the decision was taken back (not when it's part
+of a match), and the session as a decision leaves it
+-}
+data UndoResponse = UndoResponse Bool DecisionResponse
+
+instance ToJSON UndoResponse where
+    toJSON (UndoResponse undone r) =
+        object ["undone" .= undone, "matches" .= drMatches r, "othersLiked" .= drOthersLiked r, "people" .= drPeople r]
 
 -- | POST /api/presence: everyone in the session, and the user's matches
 data PresenceResponse = PresenceResponse

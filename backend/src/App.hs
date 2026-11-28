@@ -496,6 +496,22 @@ app env = do
                     db $ \c -> recordDecision c (Decision (U.userId u) r l)
                 liftIO (sessionState env u) >>= json
 
+    -- Taking back a swipe. Not a like that made a match, which someone else
+    -- has been told about; a repeat is harmless.
+    post "/api/undo" $ do
+        UndoRequest uid r <- jsonData
+        found <- liftIO $ db $ \c -> getUser c uid
+        case found of
+            Nothing -> errorResponse status404 "Unknown user"
+            Just _ | let RestaurantId t = r in T.length t > maxIdLength -> errorResponse status400 "Invalid restaurant"
+            Just u -> do
+                spendWrite env
+                outcome <- liftIO $ do
+                    seenNow (envPresence env) (U.userId u)
+                    db $ \c -> undoDecision c u r
+                state <- liftIO (sessionState env u)
+                json (UndoResponse (outcome /= AlreadyMatched) state)
+
     -- Anything else: the frontend's files, and its page for every other path
     -- (such as /<session>) so links work. Only when a frontend is configured.
     notFound $ do
