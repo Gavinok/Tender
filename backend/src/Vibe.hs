@@ -171,11 +171,11 @@ ceilingDollars (Ceiling d) = d
 
 {- | Google's levels a place under the ceiling could have, a rough first cut
 since Google can't filter by dollars. In Victoria $ places ran $10 to 30 and
-\$$ ones $20 to 80.
+\$$ ones $20 to 80. Google refuses PRICE_LEVEL_FREE in this filter.
 -}
 priceLevels :: Ceiling -> [Text]
 priceLevels (Ceiling d) =
-    ["PRICE_LEVEL_FREE", "PRICE_LEVEL_INEXPENSIVE"]
+    ["PRICE_LEVEL_INEXPENSIVE"]
         <> ["PRICE_LEVEL_MODERATE" | d >= 30]
         <> ["PRICE_LEVEL_EXPENSIVE" | d >= 60]
 

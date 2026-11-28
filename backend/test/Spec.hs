@@ -454,10 +454,10 @@ main = hspec $ do
             map ceilingOf [0, 25, 100] `shouldBe` [Nothing, Nothing, Nothing]
         it "asks Google for the levels a place under the ceiling could have" $ do
             let levels = fmap priceLevels . ceilingOf
-            levels 20 `shouldBe` Just ["PRICE_LEVEL_FREE", "PRICE_LEVEL_INEXPENSIVE"]
-            levels 30 `shouldBe` Just ["PRICE_LEVEL_FREE", "PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE"]
+            levels 20 `shouldBe` Just ["PRICE_LEVEL_INEXPENSIVE"]
+            levels 30 `shouldBe` Just ["PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE"]
             levels 40 `shouldBe` levels 30
-            levels 60 `shouldBe` Just ["PRICE_LEVEL_FREE", "PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE", "PRICE_LEVEL_EXPENSIVE"]
+            levels 60 `shouldBe` Just ["PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE", "PRICE_LEVEL_EXPENSIVE"]
         it "keeps a place only when its whole range is within the ceiling" $ do
             let costing range = pho{priceRange = range}
                 fits d range = maybe False (`fitsUnder` costing range) (ceilingOf d)
