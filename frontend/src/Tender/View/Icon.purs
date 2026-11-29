@@ -45,7 +45,7 @@ paths = case _ of
 
 -- | An icon with the given classes, e.g. `icon Heart "w-6 h-6 fill-current"`.
 -- | Hidden from screen readers; label the button around it instead.
-icon :: forall a. Icon -> String -> Html a
+icon :: ∀ a. Icon -> String -> Html a
 icon i classes =
   HE.svg
     [ HA.viewBox "0 0 24 24"

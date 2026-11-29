@@ -24,7 +24,7 @@ flyOut = case _ of
   Left -> _flyOut "nope"
 
 -- | Swipes, and taps on the left third or the rest of the card
-onSwipe :: forall message. { like :: message, nope :: message, previous :: message, next :: message } -> Array (Subscription message)
+onSwipe :: ∀ message. { like :: message, nope :: message, previous :: message, next :: message } -> Array (Subscription message)
 onSwipe { like, nope, previous, next } =
   [ onCustomEvent' (EventType "swipe-like") like
   , onCustomEvent' (EventType "swipe-nope") nope

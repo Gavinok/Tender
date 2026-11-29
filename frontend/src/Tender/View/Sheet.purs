@@ -10,7 +10,7 @@ import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.View.Icon (Icon(..), icon)
 
-sheet :: forall a. { title :: String, close :: a } -> Array (Html a) -> Html a
+sheet :: ∀ a. { title :: String, close :: a } -> Array (Html a) -> Html a
 sheet { title, close } body =
   HE.div [ HA.class' "fixed inset-0 z-10 flex flex-col justify-end" ]
     [ HE.button

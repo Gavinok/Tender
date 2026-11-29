@@ -23,7 +23,7 @@ import Tender.View.Sheet (sheet)
 -- | the vibe is one box whose suggestions open on tap, the QR code takes
 -- | the space left, and the buttons stay at the bottom.
 lobby
-  :: forall a
+  :: ∀ a
    . Lobby
   -> { share :: a, start :: a, bigQR :: a, vibe :: { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }, picker :: { open :: a, clear :: a, query :: String -> a, find :: a, choose :: Found -> a, close :: a } }
   -> Html a
@@ -70,7 +70,7 @@ lobby l@{ link, copied, vibe, picker, bigQR, placeChanged } on =
     )
 
 -- | The QR code as big as the screen allows
-bigCode :: forall a. Url -> a -> Html a
+bigCode :: ∀ a. Url -> a -> Html a
 bigCode link close =
   HE.div
     [ HA.class' "fixed inset-0 z-10 grid place-items-center bg-white p-4"
@@ -94,7 +94,7 @@ bigCode link close =
 -- | them all; short ones open them on tap, so the lobby keeps its room.
 -- | Mice, which can't swipe a row, see them all.
 vibeBox
-  :: forall a
+  :: ∀ a
    . Lobby
   -> { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }
   -> Html a

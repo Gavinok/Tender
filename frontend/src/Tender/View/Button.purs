@@ -32,17 +32,17 @@ variantClasses = case _ of
   Secondary -> "border-ink bg-white text-ink shadow-pop hover:bg-brand-50"
   OnColour -> "border-white bg-white/20 text-white hover:bg-white/30"
 
-content :: forall a. Maybe Icon -> String -> Array (Html a)
+content :: ∀ a. Maybe Icon -> String -> Array (Html a)
 content i label = foldMap (\x -> [ icon x "w-5 h-5" ]) i <> [ HE.text label ]
 
-button :: forall a. Variant -> Maybe Icon -> String -> a -> Html a
+button :: ∀ a. Variant -> Maybe Icon -> String -> a -> Html a
 button v i label msg =
   HE.button
     [ HA.class' (base <> " " <> variantClasses v), HA.onClick msg ]
     (content i label)
 
 -- | Looks like a button, opens the url in a new tab
-linkButton :: forall a. Variant -> Maybe Icon -> String -> Url -> Html a
+linkButton :: ∀ a. Variant -> Maybe Icon -> String -> Url -> Html a
 linkButton v i label url =
   HE.a
     [ HA.class' (base <> " " <> variantClasses v)
@@ -53,7 +53,7 @@ linkButton v i label url =
     (content i label)
 
 -- | Large square icon button, e.g. like and nope
-iconButton :: forall a. { label :: String, icon :: Icon, classes :: String } -> a -> Html a
+iconButton :: ∀ a. { label :: String, icon :: Icon, classes :: String } -> a -> Html a
 iconButton r msg =
   HE.button
     [ HA.class' ("grid place-items-center rounded-2xl border-[3px] border-ink shadow-pop transition duration-150 hover:scale-105 active:scale-90 focus:outline-none focus-visible:ring-4 focus-visible:ring-star " <> r.classes)

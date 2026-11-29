@@ -20,7 +20,7 @@ import Tender.View.States (matchList)
 -- | a fixed step rather than randomly so the view stays a pure function.
 -- | Left out for people who ask for reduced motion: shortening the animation
 -- | would leave the pieces sitting still while they wait for their delay.
-confetti :: forall a. Html a
+confetti :: ∀ a. Html a
 confetti =
   HE.div [ HA.class' "pointer-events-none fixed inset-0 overflow-hidden motion-reduce:hidden", HA.createAttribute "aria-hidden" "true" ]
     (map piece (range 0 27))
@@ -46,7 +46,7 @@ confetti =
 -- | Read out by screen readers when a match comes up. The region has to be
 -- | on the page before its text changes, so it's always there and empty
 -- | until then.
-announcement :: forall a. Maybe Restaurant -> Html a
+announcement :: ∀ a. Maybe Restaurant -> Html a
 announcement matched =
   HE.p [ HA.class' "sr-only", HA.createAttribute "role" "status", HA.createAttribute "aria-live" "polite" ]
     [ HE.text (foldMap (\r -> "It's a match! Everyone's hungry for " <> r.name) matched) ]
@@ -54,7 +54,7 @@ announcement matched =
 -- | A match after the first, over the cards so swiping carries on, for a
 -- | few seconds. It drops in from the top and slides back up when it goes.
 -- | Tapping it opens the list of matches.
-toast :: forall a. { match :: Restaurant, leaving :: Boolean } -> { open :: a, dismiss :: a } -> Html a
+toast :: ∀ a. { match :: Restaurant, leaving :: Boolean } -> { open :: a, dismiss :: a } -> Html a
 toast { match: r, leaving } { open, dismiss } =
   HE.div
     -- Keyed so the next match drops in again rather than reusing this one
@@ -69,7 +69,7 @@ toast { match: r, leaving } { open, dismiss } =
     ]
 
 -- | Full screen "it's a match" over everything else
-celebration :: forall a. Restaurant -> a -> Html a
+celebration :: ∀ a. Restaurant -> a -> Html a
 celebration r continue =
   -- Scrolls if it must, and is centred only when it fits (m-auto below):
   -- centring with justify-center pushed the heading off the top, out of
@@ -105,7 +105,7 @@ celebration r continue =
     ]
 
 -- | Matches so far, sliding up from the bottom
-matchesSheet :: forall a. Array Restaurant -> a -> Html a
+matchesSheet :: ∀ a. Array Restaurant -> a -> Html a
 matchesSheet matches close =
   sheet { title: title (length matches), close }
     [ if length matches == 0 then

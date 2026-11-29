@@ -28,7 +28,17 @@
         "NoUnnecessaryParenthesis": null,
         "UseAnonymous.RecordCreation": null,
         "UseAnonymous.RecordUpdates": null,
-        "UsePunning": null
+        "UsePunning": null,
+        "AlignedParenthesis": null,
+        "Application.InArray.IndentArguments": null,
+        "Application.InRecord.IndentArguments": null,
+        "ArrayFormatting": null,
+        "IfThenElse.LeftAligned": null,
+        "Monoid.ReplaceIfthenMEmptyElseWithGuard": null,
+        "RecordFormatting": null,
+        "UseAnonymous.BinaryOperations": ["<>", "<$>", "<*>"],
+        "UseForallSymbol": null,
+        "WhereClause.LeftAligned": null
       },
       "ignoreGlobs": [],
       "globs": [
@@ -61,7 +71,17 @@
         "NoUnnecessaryParenthesis": null,
         "UseAnonymous.RecordCreation": null,
         "UseAnonymous.RecordUpdates": null,
-        "UsePunning": null
+        "UsePunning": null,
+        "AlignedParenthesis": null,
+        "Application.InArray.IndentArguments": null,
+        "Application.InRecord.IndentArguments": null,
+        "ArrayFormatting": null,
+        "IfThenElse.LeftAligned": null,
+        "Monoid.ReplaceIfthenMEmptyElseWithGuard": null,
+        "RecordFormatting": null,
+        "UseAnonymous.BinaryOperations": ["<>", "<$>", "<*>"],
+        "UseForallSymbol": null,
+        "WhereClause.LeftAligned": null
       },
       "ignoreGlobs": [],
       "globs": [

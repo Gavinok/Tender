@@ -83,22 +83,22 @@ spec = describe "contract with the backend" do
   someone = UserId "00000000-0000-0000-0000-000000000000"
 
 -- | A response the backend pinned, read as the API calls read it
-decodes :: forall a. ReadForeign a => String -> (a -> Aff Unit) -> Spec Unit
+decodes :: ∀ a. ReadForeign a => String -> (a -> Aff Unit) -> Spec Unit
 decodes name check = it name do
   text <- liftEffect (readBackendGolden name)
   orThrow (JSON.readJSON text) >>= check
 
 -- | A request body, encoded as the API calls encode it, pinned for the backend
-pins :: forall a. WriteForeign a => String -> a -> Spec Unit
+pins :: ∀ a. WriteForeign a => String -> a -> Spec Unit
 pins name body = it name do
   let actual = JSON.writePrettyJSON 4 body
   expected <- liftEffect (pinGolden Nothing Just name actual)
   for_ expected (actual `shouldEqual` _)
 
-orThrow :: forall e a. Show e => Either e a -> Aff a
+orThrow :: ∀ e a. Show e => Either e a -> Aff a
 orThrow = either (throwError <<< error <<< show) pure
 
 foreign import readBackendGolden :: String -> Effect String
 
 -- | Nothing when the golden matches or was just written; the golden when it differs
-foreign import pinGolden :: forall r. r -> (String -> r) -> String -> String -> Effect r
+foreign import pinGolden :: ∀ r. r -> (String -> r) -> String -> String -> Effect r

@@ -90,7 +90,7 @@ type ErrorResponse = { error :: String }
 
 -- | Decode a 200 response, or use the message from an error response
 decode
-  :: forall a
+  :: ∀ a
    . ReadForeign a
   => Either Error Response
   -> Aff (Either ApiError a)
@@ -104,12 +104,12 @@ decode (Right { status, text }) = text <#> \body -> case status of
     Right ({ error } :: ErrorResponse) -> error
     Left _ -> "The server responded with " <> show status
 
-get :: forall a. ReadForeign a => String -> Aff (Either ApiError a)
+get :: ∀ a. ReadForeign a => String -> Aff (Either ApiError a)
 get path = do
   url <- liftEffect $ backendUrl path
   decode =<< attempt (fetch url { method: GET })
 
-post :: forall body a. WriteForeign body => ReadForeign a => String -> body -> Aff (Either ApiError a)
+post :: ∀ body a. WriteForeign body => ReadForeign a => String -> body -> Aff (Either ApiError a)
 post path body = do
   url <- liftEffect $ backendUrl path
   decode =<< attempt

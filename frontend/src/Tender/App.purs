@@ -331,7 +331,7 @@ errorText = case _ of
   NotFound e -> e
   Failed e -> e
 
-orFail :: forall a. (a -> Message) -> Either ApiError a -> Message
+orFail :: ∀ a. (a -> Message) -> Either ApiError a -> Message
 orFail = either failed
 
 -- | Show the next restaurant, or say there are none left

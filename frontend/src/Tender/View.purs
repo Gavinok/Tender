@@ -40,7 +40,7 @@ reach swiper =
     )
 
 -- | The session's price ceiling, vibe and craving, when it has any
-vibeLine :: forall a. Maybe Int -> Array Chip -> Maybe String -> Html a
+vibeLine :: ∀ a. Maybe Int -> Array Chip -> Maybe String -> Html a
 vibeLine Nothing [] Nothing = HE.text ""
 vibeLine ceiling vibe craving =
   sheetSection "Vibe"
@@ -50,7 +50,7 @@ vibeLine ceiling vibe craving =
   where
   item text = HE.li [ HA.class' "rounded-lg border-2 border-ink bg-white px-3 py-1 text-sm font-bold" ] [ HE.text text ]
 
-sheetSection :: forall a. String -> Array (Html a) -> Html a
+sheetSection :: ∀ a. String -> Array (Html a) -> Html a
 sheetSection title body =
   HE.section [ HA.class' "flex flex-col gap-2 border-t-2 border-ink/10 pt-4" ]
     ([ HE.h3 [ HA.class' "font-display text-lg" ] [ HE.text title ] ] <> body)
@@ -86,7 +86,7 @@ undoLabel swiper = case head swiper.history of
   Nothing -> "Nothing to undo"
 
 -- | Read out when a swipe is taken back, as the card's return is only seen
-broughtBack :: forall a. Swiper -> Html a
+broughtBack :: ∀ a. Swiper -> Html a
 broughtBack swiper =
   HE.p [ HA.class' "sr-only", HA.createAttribute "role" "status" ]
     [ HE.text (foldMap (\swipe -> "Brought back " <> swipe.restaurant.name) swiper.returned) ]
@@ -100,7 +100,7 @@ notice swiper
   | otherwise = HE.text ""
 
 -- | Why the places might be far away, when the browser couldn't find the user
-locationWarning :: forall a. a -> Html a
+locationWarning :: ∀ a. a -> Html a
 locationWarning dismiss =
   HE.div [ HA.class' "mb-3 flex items-center gap-2 rounded-xl border-2 border-ink bg-star/30 px-3 py-2 text-sm font-bold", HA.createAttribute "role" "status" ]
     [ icon MapPin "h-5 w-5 shrink-0"
@@ -109,7 +109,7 @@ locationWarning dismiss =
     ]
 
 -- | Shown while swipes are waiting to be sent
-offlineNotice :: forall a. Html a
+offlineNotice :: ∀ a. Html a
 offlineNotice =
   HE.p [ HA.class' "mb-3 rounded-xl border-2 border-ink bg-star/30 px-3 py-2 text-sm font-bold", HA.createAttribute "role" "status" ]
     [ HE.text "Can't reach the server. Your swipes are saved and will be sent once it's back." ]

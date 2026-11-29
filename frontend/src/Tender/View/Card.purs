@@ -19,7 +19,7 @@ import Tender.View.Photo (mapsLink, menuLink, photoCredit, restaurantPhoto)
 import Tender.View.Sheet (sheet)
 
 -- | Five stars, filled to the nearest half
-ratingStars :: forall a. Number -> Html a
+ratingStars :: ∀ a. Number -> Html a
 ratingStars rating =
   HE.div
     [ HA.class' "flex items-center gap-0.5"
@@ -46,7 +46,7 @@ distanceText m
   | otherwise = show (toNumber (round (m / 100.0)) / 10.0) <> " km"
 
 -- | How far away it is, whether it's open and where, as one line
-whereAndWhen :: forall a. Restaurant -> Html a
+whereAndWhen :: ∀ a. Restaurant -> Html a
 whereAndWhen r = case catMaybes [ (_ <> " away") <<< distanceText <$> r.distance, openText <$> r.openNow, r.address ] of
   [] -> HE.text ""
   parts -> HE.p [ HA.class' "text-sm text-ink/80" ] [ HE.text (joinWith " · " parts) ]
@@ -63,12 +63,12 @@ facts r = joinWith " · " $ catMaybes
 chips :: Array Chip -> Restaurant -> Array String
 chips vibe r = map _.label (filter (\c -> elem c.id r.confirmed) vibe) <> foldMap pure r.category <> r.moreCategories
 
-chip :: forall a. String -> Html a
+chip :: ∀ a. String -> Html a
 chip text =
   HE.span [ HA.class' "rounded-lg bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur" ]
     [ HE.text text ]
 
-stamp :: forall a. String -> String -> String -> Html a
+stamp :: ∀ a. String -> String -> String -> Html a
 stamp text classes opacity =
   HE.span
     [ HA.class' ("absolute top-16 rounded-xl border-4 px-3 py-1 text-4xl font-display tracking-wider " <> classes)
@@ -78,7 +78,7 @@ stamp text classes opacity =
     [ HE.text text ]
 
 -- | What people wrote, with who wrote it as Google requires
-reviewList :: forall a. Array Review -> Html a
+reviewList :: ∀ a. Array Review -> Html a
 reviewList [] = HE.text ""
 reviewList reviews =
   HE.div [ HA.class' "flex flex-col gap-3 border-t-2 border-ink/10 pt-3" ]
@@ -101,7 +101,7 @@ reviewList reviews =
 
 -- | A bar per photo across the top of the card, the one showing filled in.
 -- | Tapping the left or right of the card moves between them (see Swipe.js).
-photoBars :: forall a. Int -> Int -> Html a
+photoBars :: ∀ a. Int -> Int -> Html a
 photoBars count showing
   | count < 2 = HE.text ""
   | otherwise =
@@ -112,7 +112,7 @@ photoBars count showing
 
 -- | Chevrons at the edges of the card where tapping changes photo. They only
 -- | show on a card with more than one photo, and brighten on hover.
-photoArrows :: forall a. Int -> Html a
+photoArrows :: ∀ a. Int -> Html a
 photoArrows count
   | count < 2 = HE.text ""
   | otherwise =
@@ -123,7 +123,7 @@ photoArrows count
 -- | it, and a badge when someone else in the group already liked it. The
 -- | rest is in the details sheet. Keyed on the restaurant so each new one
 -- | animates in.
-restaurantCard :: forall a. { likedByOthers :: Boolean, vibe :: Array Chip, photo :: Int, toggleDetails :: a, returned :: Maybe Boolean } -> Restaurant -> Html a
+restaurantCard :: ∀ a. { likedByOthers :: Boolean, vibe :: Array Chip, photo :: Int, toggleDetails :: a, returned :: Maybe Boolean } -> Restaurant -> Html a
 restaurantCard { likedByOthers, vibe, photo, toggleDetails, returned } r =
   HE.article
     [ HA.key (show r.id)
@@ -175,7 +175,7 @@ restaurantCard { likedByOthers, vibe, photo, toggleDetails, returned } r =
 
 -- | Everything else about the restaurant: where and when, every kind of
 -- | place it is, the summary and reviews, and links out
-detailsSheet :: forall a. Array Chip -> a -> Restaurant -> Html a
+detailsSheet :: ∀ a. Array Chip -> a -> Restaurant -> Html a
 detailsSheet vibe close r =
   sheet { title: r.name, close }
     [ HE.div [ HA.class' "flex flex-col gap-3" ]
@@ -204,7 +204,7 @@ detailsSheet vibe close r =
 -- | there, dimmed when there's nothing to take back, so the buttons never
 -- | move under a thumb; a matching space on the right keeps Nope and Like
 -- | centred.
-actionBar :: forall a. { nope :: a, like :: a, undo :: Maybe a, undoLabel :: String } -> Html a
+actionBar :: ∀ a. { nope :: a, like :: a, undo :: Maybe a, undoLabel :: String } -> Html a
 actionBar { nope, like, undo, undoLabel } =
   HE.div [ HA.class' "flex items-center justify-center gap-6" ]
     [ HE.button

@@ -14,7 +14,7 @@ import Tender.View.Icon (Icon(..), icon)
 
 -- | One of the restaurant's photos filling an element with the given classes,
 -- | or a placeholder for places without one
-restaurantPhoto :: forall a. Restaurant -> Int -> String -> Html a
+restaurantPhoto :: ∀ a. Restaurant -> Int -> String -> Html a
 restaurantPhoto r i classes = case index r.photos i >>= photoUrl of
   Just url -> HE.img [ HA.src url, HA.alt "", HA.class' ("object-cover " <> classes) ]
   Nothing ->
@@ -22,7 +22,7 @@ restaurantPhoto r i classes = case index r.photos i >>= photoUrl of
       [ icon Utensils "h-1/3 w-1/3" ]
 
 -- | Credit for the author of the photo showing, or for OpenStreetMap's data
-photoCredit :: forall a. Restaurant -> Int -> String -> Html a
+photoCredit :: ∀ a. Restaurant -> Int -> String -> Html a
 photoCredit r i classes = case r.source, index r.photos i >>= _.author of
   "openstreetmap", _ ->
     HE.p [ HA.class' ("text-xs " <> classes) ]
@@ -40,7 +40,7 @@ photoCredit r i classes = case r.source, index r.photos i >>= _.author of
 
 -- | Link to the place on its source. Google asks for exactly "Google Maps",
 -- | not wrapped or translated, preferably in Roboto.
-mapsLink :: forall a. Restaurant -> String -> Html a
+mapsLink :: ∀ a. Restaurant -> String -> Html a
 mapsLink r classes = case r.url of
   Nothing -> HE.text ""
   Just url ->
@@ -58,7 +58,7 @@ mapsLink r classes = case r.url of
 menuUrl :: Restaurant -> String
 menuUrl r = "https://www.google.com/search?q=" <> encodeQuery (r.name <> " menu")
 
-menuLink :: forall a. Restaurant -> String -> Html a
+menuLink :: ∀ a. Restaurant -> String -> Html a
 menuLink r classes =
   HE.a
     [ HA.href (menuUrl r)

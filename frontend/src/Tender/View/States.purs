@@ -19,7 +19,7 @@ shimmer :: String
 shimmer = "animate-shimmer bg-gradient-to-r from-brand-100 via-brand-50 to-brand-100 bg-[length:200%_100%]"
 
 -- | Placeholder the shape of a restaurant card and the buttons under it
-cardSkeleton :: forall a. Html a
+cardSkeleton :: ∀ a. Html a
 cardSkeleton =
   HE.div [ HA.class' "flex flex-1 flex-col gap-6", HA.createAttribute "aria-busy" "true" ]
     [ HE.div [ HA.class' ("relative min-h-[22rem] flex-1 rounded-[2rem] " <> shimmer) ]
@@ -36,18 +36,18 @@ cardSkeleton =
     ]
 
 -- | Shown while the session is being set up
-setting :: forall a. Html a
+setting :: ∀ a. Html a
 setting =
   HE.div [ HA.class' "flex flex-1 flex-col items-center justify-center gap-3 text-brand-500" ]
     [ icon Utensils "h-12 w-12 animate-bounce"
     , HE.p [ HA.class' "text-lg font-bold" ] [ HE.text "Setting the table…" ]
     ]
 
-badge :: forall a. Icon -> String -> Html a
+badge :: ∀ a. Icon -> String -> Html a
 badge i classes = HE.div [ HA.class' ("grid h-20 w-20 place-items-center rounded-2xl border-[3px] border-ink " <> classes) ] [ icon i "h-10 w-10" ]
 
 -- | Restaurants with a small photo and a link to Google Maps
-matchList :: forall a. Array Restaurant -> Html a
+matchList :: ∀ a. Array Restaurant -> Html a
 matchList rs =
   HE.ul [ HA.class' "flex w-full flex-col gap-3" ] (map item rs)
   where
@@ -70,7 +70,7 @@ matchList rs =
       ]
 
 -- | The rating and price, so matches can be compared without leaving the app
-details :: forall a. Restaurant -> Html a
+details :: ∀ a. Restaurant -> Html a
 details r = case r.rating, r.price of
   Nothing, Nothing -> HE.text ""
   _, _ ->
@@ -79,7 +79,7 @@ details r = case r.rating, r.price of
           <> foldMap (\p -> [ HE.span_ [ HE.text p ] ]) r.price
       )
 
-outOfRestaurants :: forall a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int, undo :: Maybe a } -> Html a
+outOfRestaurants :: ∀ a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int, undo :: Maybe a } -> Html a
 outOfRestaurants matches { startOver, waiting, further, ceiling, undo } =
   HE.div [ HA.class' "flex flex-1 flex-col items-center justify-center gap-5 text-center" ]
     [ badge Utensils "bg-brand-100 text-brand-500"
@@ -103,7 +103,7 @@ outOfRestaurants matches { startOver, waiting, further, ceiling, undo } =
     ]
 
 -- | No location to search from yet, with why and a way to ask again
-needLocation :: forall a. String -> { retry :: a, choose :: a } -> Html a
+needLocation :: ∀ a. String -> { retry :: a, choose :: a } -> Html a
 needLocation message { retry, choose } =
   HE.div [ HA.class' "flex flex-1 flex-col items-center justify-center gap-5 text-center" ]
     [ badge MapPin "bg-star/30 text-ink"
@@ -116,7 +116,7 @@ needLocation message { retry, choose } =
     ]
 
 -- | Something went wrong, with the message and a way to try again
-problem :: forall a. String -> a -> Html a
+problem :: ∀ a. String -> a -> Html a
 problem message retry =
   HE.div [ HA.class' "flex flex-1 flex-col items-center justify-center gap-5 text-center" ]
     [ badge Close "bg-ink/5 text-ink/60"

@@ -13,7 +13,7 @@ import Tender.App (Picker)
 import Tender.Types (Found, Place)
 
 placePicker
-  :: forall a r
+  :: ∀ a r
    . Picker
   -> { query :: String -> a, find :: a, choose :: Found -> a, close :: a | r }
   -> Html a
@@ -27,7 +27,7 @@ placePicker picker on =
 -- | The lookup and its results on their own, for a sheet that already has a
 -- | title and a way to close
 placeSearch
-  :: forall a r
+  :: ∀ a r
    . Picker
   -> { query :: String -> a, find :: a, choose :: Found -> a | r }
   -> Html a
@@ -57,7 +57,7 @@ placeSearch picker { query, find, choose } =
         Nothing, Nothing -> HE.text ""
     ]
 
-result :: forall a. (Found -> a) -> Found -> Html a
+result :: ∀ a. (Found -> a) -> Found -> Html a
 result choose found =
   HE.li_
     [ HE.button
@@ -74,7 +74,7 @@ result choose found =
 -- | someone else changes it, the name lights up and screen readers hear it.
 -- | Without a place it's the first location anyone in the group sends.
 searchingNear
-  :: forall a s
+  :: ∀ a s
    . { place :: Maybe Place, locked :: Boolean, changed :: Boolean }
   -> { open :: a | s }
   -> Html a

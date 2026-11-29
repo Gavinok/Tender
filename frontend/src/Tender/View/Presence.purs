@@ -18,7 +18,7 @@ import Tender.View.Icon (Icon(..), icon)
 
 -- | Everyone and how far along they are, for the session sheet. Shown even
 -- | when the user is alone, so they know others can join.
-presenceStrip :: forall a. Array Person -> Html a
+presenceStrip :: ∀ a. Array Person -> Html a
 presenceStrip people =
   HE.section [ HA.class' "flex flex-col gap-2", HA.createAttribute "aria-label" "Who's here" ]
     [ HE.p [ HA.class' "text-sm font-bold text-ink/70" ] [ HE.text (summary everyone) ]
@@ -29,7 +29,7 @@ presenceStrip people =
 
 -- | Who's here as small avatars in the header, each ringed with how far
 -- | along they are. Opens the session sheet.
-sessionButton :: forall a. Array Person -> a -> Html a
+sessionButton :: ∀ a. Array Person -> a -> Html a
 sessionButton people open =
   HE.button
     [ HA.class' "flex min-h-[2.75rem] items-center rounded-lg border-2 border-ink bg-white px-2 shadow-pop transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star"
@@ -50,7 +50,7 @@ orYou people = people
 
 -- | A ring filled as far as they've got, round their initials, or a tick
 -- | once they're done
-avatar :: forall a. { label :: String, short :: String, person :: Person } -> Html a
+avatar :: ∀ a. { label :: String, short :: String, person :: Person } -> Html a
 avatar { short, person } = case person.status of
   Done ->
     HE.span [ HA.class' (circle <> " bg-brand-500 text-white") ] [ icon Check "h-4 w-4" ]
@@ -89,7 +89,7 @@ labelled people = (foldl step { next: 1, acc: [] } people).acc
     | p.you = { next, acc: snoc acc { label: "You", short: "You", person: p } }
     | otherwise = { next: next + 1, acc: snoc acc { label: "Friend " <> show next, short: "F" <> show next, person: p } }
 
-chip :: forall a. { label :: String, short :: String, person :: Person } -> Html a
+chip :: ∀ a. { label :: String, short :: String, person :: Person } -> Html a
 chip { label, person } =
   HE.li [ HA.class' ("flex min-w-[6rem] flex-col gap-1 rounded-xl border-2 border-ink px-3 py-1.5 text-sm " <> colours person.status) ]
     [ HE.span [ HA.class' "flex items-center justify-between gap-2 font-bold" ]
@@ -117,7 +117,7 @@ percent p = case p.left of
   Nothing -> 0
   Just n -> if p.swiped + n == 0 then 0 else round (100.0 * toNumber p.swiped / toNumber (p.swiped + n))
 
-progress :: forall a. Person -> Html a
+progress :: ∀ a. Person -> Html a
 progress p = case p.left of
   Nothing -> HE.text ""
   Just _ ->
