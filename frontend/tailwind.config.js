@@ -50,6 +50,15 @@ module.exports = {
           from: { transform: "translateY(100%)" },
           to: { transform: "none" },
         },
+        // A card taken back, returning from the side it left
+        "back-left": {
+          from: { opacity: "0", transform: "translateX(-110%) rotate(-12deg)" },
+          to: { opacity: "1", transform: "none" },
+        },
+        "back-right": {
+          from: { opacity: "0", transform: "translateX(110%) rotate(12deg)" },
+          to: { opacity: "1", transform: "none" },
+        },
         "toast-in": {
           from: { transform: "translateY(-150%)" },
           to: { transform: "none" },
@@ -75,6 +84,8 @@ module.exports = {
       animation: {
         "card-in": "card-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both",
         "sheet-up": "sheet-up 0.25s cubic-bezier(0.2, 0.9, 0.3, 1) both",
+        "back-left": "back-left 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1) both",
+        "back-right": "back-right 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1) both",
         "toast-in": "toast-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both",
         "toast-out": "toast-out 0.25s cubic-bezier(0.5, 0, 0.75, 0) both",
         pop: "pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3) both",

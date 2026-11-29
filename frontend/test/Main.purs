@@ -6,11 +6,11 @@ import Data.Array (length)
 import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
-import Data.Tuple (Tuple(..), fst)
+import Data.Tuple (Tuple(..), fst, snd)
 import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Effect (Effect)
-import Tender.App (Lobby, Message(..), Model(..), Picker, Screen(..), Swiper, locationText, update)
+import Tender.App (Lobby, Message(..), Model(..), Picker, Screen(..), Swipe, Swiper, locationText, update)
 import Tender.Browser (LocationProblem(..), sessionFromPath)
 import Tender.Types (Found, Person, Place, Restaurant, RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
@@ -52,7 +52,7 @@ bare :: String -> Restaurant
 bare id = (restaurant id) { url = Nothing, rating = Nothing, photos = [], summary = Nothing, reviews = [], confirmed = [] }
 
 swiper :: Swiper
-swiper = { session: SessionId "s", user: UserId "u", loc: Just here, radius: 5000.0, maxRadius: 50000.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing }
+swiper = { session: SessionId "s", user: UserId "u", loc: Just here, radius: 5000.0, maxRadius: 50000.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing }
 
 here :: { latitude :: Number, longitude :: Number }
 here = { latitude: 1.0, longitude: 2.0 }
@@ -100,6 +100,16 @@ withMatches ids = case _ of
   Decided d -> Decided d { matches = map RestaurantId ids }
   m -> m
 
+-- | Swipes as the history keeps them
+nope :: String -> Swipe
+nope id = { restaurant: restaurant id, liked: false, matched: false }
+
+yes :: String -> Swipe
+yes id = { restaurant: restaurant id, liked: true, matched: false }
+
+matchedOn :: String -> Swipe
+matchedOn id = { restaurant: restaurant id, liked: true, matched: true }
+
 -- | The model after a message, and how many requests it started
 step :: Model -> Message -> Tuple Model Int
 step model msg = case update model msg of
@@ -127,11 +137,11 @@ main = runSpecAndExitProcess [ consoleReporter ] do
 
     it "moves to the next restaurant without asking the server" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
-        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "b"))) 0
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) 0
 
     it "moves restaurants others just liked to the front" do
       step (Active swiper { upcoming = [ restaurant "b", restaurant "c", restaurant "d" ] } (Swiping (restaurant "a"))) (decided "a" false [ "d" ])
-        `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "b", restaurant "c" ], othersLiked = [ RestaurantId "d" ] } (Swiping (restaurant "d"))) 0
+        `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "b", restaurant "c" ], othersLiked = [ RestaurantId "d" ], history = [ nope "a" ] } (Swiping (restaurant "d"))) 0
 
     it "ignores a late decision for a restaurant already passed" do
       step (Active swiper { upcoming = [ restaurant "c" ] } (Swiping (restaurant "b"))) (decided "a" false [])
@@ -139,39 +149,39 @@ main = runSpecAndExitProcess [ consoleReporter ] do
 
     it "records a match" do
       step (Active swiper (Swiping (restaurant "a"))) (likedWithMatches "a" [ "a" ])
-        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ] } (Matched (restaurant "a"))) 1
+        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ], history = [ matchedOn "a" ] } (Matched (restaurant "a"))) 1
 
     it "only toasts a match after the first, so swiping isn't interrupted" do
       step (Active swiper { upcoming = [ restaurant "b" ], matches = [ restaurant "z" ], liked = [ restaurant "z" ] } (Swiping (restaurant "a"))) (likedWithMatches "a" [ "a", "z" ])
-        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a", restaurant "z" ], matches = [ restaurant "a", restaurant "z" ], toast = Just { match: restaurant "a", leaving: false } } (Swiping (restaurant "b"))) 2
+        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a", restaurant "z" ], matches = [ restaurant "a", restaurant "z" ], toast = Just { match: restaurant "a", leaving: false }, history = [ matchedOn "a" ] } (Swiping (restaurant "b"))) 2
 
     it "keeps swiping when a swipe can't be sent, and sends it again later" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (NotSent { id: RestaurantId "a", liked: true })
-        `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], unsent = [ { id: RestaurantId "a", liked: true } ] } (Swiping (restaurant "b"))) 1
+        `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], unsent = [ { id: RestaurantId "a", liked: true } ], history = [ yes "a" ] } (Swiping (restaurant "b"))) 1
 
     it "remembers a like that isn't a match yet" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (likedWithMatches "a" [])
-        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ] } (Swiping (restaurant "b"))) 0
+        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], history = [ yes "a" ] } (Swiping (restaurant "b"))) 0
 
     it "celebrates a match someone else completed after this person liked it" do
       step (Active swiper { liked = [ restaurant "a" ] } (Swiping (restaurant "b"))) (decided "b" false [] # withMatches [ "a" ])
-        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ] } (Matched (restaurant "a"))) 1
+        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ], history = [ nope "b" ] } (Matched (restaurant "a"))) 1
 
     it "doesn't celebrate a match twice" do
       step (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ], upcoming = [ restaurant "c" ] } (Swiping (restaurant "b"))) (decided "b" false [] # withMatches [ "a" ])
-        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ] } (Swiping (restaurant "c"))) 0
+        `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ], history = [ nope "b" ] } (Swiping (restaurant "c"))) 0
 
     it "sends a like while swiping" do
       step (Active swiper (Swiping (restaurant "a"))) Like
-        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 1
+        `shouldEqual` Tuple (Active swiper { waiting = true } (Swiping (restaurant "a"))) 1
 
     it "sends a dislike while swiping" do
       step (Active swiper (Swiping (restaurant "a"))) Dislike
-        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 1
+        `shouldEqual` Tuple (Active swiper { waiting = true } (Swiping (restaurant "a"))) 1
 
     it "likes with the right arrow key" do
       step (Active swiper (Swiping (restaurant "a"))) (KeyPressed "ArrowRight")
-        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 1
+        `shouldEqual` Tuple (Active swiper { waiting = true } (Swiping (restaurant "a"))) 1
 
     it "closes the open dialog with Escape, the celebration before the matches" do
       fst (step (Active swiper { upcoming = [ restaurant "b" ] } (Matched (restaurant "a"))) (KeyPressed "Escape"))
@@ -292,17 +302,57 @@ main = runSpecAndExitProcess [ consoleReporter ] do
     it "opens and closes the details, closed again on the next card" do
       step (Active swiper (Swiping (restaurant "a"))) ToggleDetails `shouldEqual` Tuple (Active swiper { detailsOpen = true } (Swiping (restaurant "a"))) 0
       step (Active swiper { detailsOpen = true, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
-        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "b"))) 0
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) 0
 
     it "shows everyone's progress as each swipe is saved, not at the next heartbeat" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (withPeople [ me, friend ] (decided "a" false []))
-        `shouldEqual` Tuple (Active swiper { people = [ me, friend ] } (Swiping (restaurant "b"))) 0
+        `shouldEqual` Tuple (Active swiper { people = [ me, friend ], history = [ nope "a" ] } (Swiping (restaurant "b"))) 0
       step (Active swiper (Swiping (restaurant "b"))) (withPeople [ me, friend ] (decided "a" false []))
         `shouldEqual` Tuple (Active swiper { people = [ me, friend ] } (Swiping (restaurant "b"))) 0
 
+    it "keeps the last five swipes to take back" do
+      let
+        swiped = Active swiper { history = map nope [ "e", "d", "c", "b", "a" ], upcoming = [ restaurant "g" ] } (Swiping (restaurant "f"))
+      step swiped (decided "f" false [])
+        `shouldEqual` Tuple (Active swiper { history = map nope [ "f", "e", "d", "c", "b" ] } (Swiping (restaurant "g"))) 0
+
+    it "takes back the last swipe once nothing else is on its way" do
+      step (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) Undo
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) 1
+      step (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) Undo
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) 0
+      step (Active swiper { history = [ nope "a" ], unsent = [ { id: RestaurantId "a", liked: false } ] } (Swiping (restaurant "b"))) Undo
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], unsent = [ { id: RestaurantId "a", liked: false } ] } (Swiping (restaurant "b"))) 0
+      step (Active swiper (Swiping (restaurant "b"))) Undo `shouldEqual` Tuple (Active swiper (Swiping (restaurant "b"))) 0
+
+    it "doesn't take back a like that made a match" do
+      step (Active swiper { history = [ matchedOn "a" ] } (Swiping (restaurant "b"))) Undo
+        `shouldEqual` Tuple (Active swiper { history = [ matchedOn "a" ] } (Swiping (restaurant "b"))) 0
+
+    it "brings the card back, putting the one in front back on the pile" do
+      step (Active swiper { history = [ yes "a", nope "z" ], liked = [ restaurant "a" ], upcoming = [ restaurant "c" ], waiting = true } (Swiping (restaurant "b"))) (Undid (yes "a") (Just { undone: true, matches: [], othersLiked: [], people: [ me ] }))
+        `shouldEqual` Tuple (Active swiper { history = [ nope "z" ], upcoming = [ restaurant "b", restaurant "c" ], people = [ me ], returned = Just (yes "a") } (Swiping (restaurant "a"))) 0
+
+    it "brings the last card back from the out-of-restaurants screen" do
+      step (Active swiper { history = [ nope "a" ], waiting = true } NoneLeft) (Undid (nope "a") (Just { undone: true, matches: [], othersLiked: [], people: [] }))
+        `shouldEqual` Tuple (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) 0
+
+    it "keeps a like that turned into a match meanwhile, and says so" do
+      step (Active swiper { history = [ yes "a" ], liked = [ restaurant "a" ], matches = [ restaurant "z" ], waiting = true } (Swiping (restaurant "b"))) (Undid (yes "a") (Just { undone: false, matches: [ RestaurantId "a", RestaurantId "z" ], othersLiked: [], people: [] }))
+        `shouldEqual` Tuple (Active swiper { history = [ matchedOn "a" ], liked = [ restaurant "a" ], matches = [ restaurant "a", restaurant "z" ], toast = Just { match: restaurant "a", leaving: false } } (Swiping (restaurant "b"))) 2
+
+    it "gives up quietly when the server can't be reached" do
+      step (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) (Undid (nope "a") Nothing)
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) 0
+
+    it "takes back a swipe with Backspace or Z, but not from behind a sheet" do
+      snd (step (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) (KeyPressed "Backspace")) `shouldEqual` 1
+      snd (step (Active swiper { history = [ nope "a" ] } NoneLeft) (KeyPressed "z")) `shouldEqual` 1
+      snd (step (Active swiper { history = [ nope "a" ], showSession = true } (Swiping (restaurant "b"))) (KeyPressed "z")) `shouldEqual` 0
+
     it "starts each new card on its first photo" do
       step (Active swiper { photo = 1, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
-        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "b"))) 0
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) 0
 
     it "opens the vibe box with the saved craving to edit, and saves what's typed" do
       step (QR lobbyAt { vibe { craving = Just "ramen" } }) OpenVibe
@@ -402,7 +452,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
 
     it "shows when there are no restaurants left" do
       step (Active swiper (Swiping (restaurant "a"))) (decided "a" false [])
-        `shouldEqual` Tuple (Active swiper NoneLeft) 0
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } NoneLeft) 0
 
     it "shows errors" do
       step Loading (FailedToLoad "nope") `shouldEqual` Tuple (ServerError "nope") 0
@@ -471,7 +521,19 @@ main = runSpecAndExitProcess [ consoleReporter ] do
     it "keeps the toast up through the next swipe" do
       let shown id = Just { match: restaurant id, leaving: false }
       step (Active swiper { toast = shown "z", upcoming = [ restaurant "c" ] } (Swiping (restaurant "b"))) (decided "b" false [])
-        `shouldEqual` Tuple (Active swiper { toast = shown "z" } (Swiping (restaurant "c"))) 0
+        `shouldEqual` Tuple (Active swiper { toast = shown "z", history = [ nope "b" ] } (Swiping (restaurant "c"))) 0
+    it "offers undo beside Nope and Like, saying what it takes back" do
+      renders (Active swiper (Swiping (restaurant "b"))) "disabled=\"disabled\" aria-label=\"Nothing to undo\""
+      renders (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) "aria-label=\"Undo nope on a\""
+      renders (Active swiper { history = [ yes "a" ] } (Swiping (restaurant "b"))) "aria-label=\"Undo like on a\""
+      renders (Active swiper { history = [ matchedOn "a" ] } (Swiping (restaurant "b"))) "disabled=\"disabled\" aria-label=\"Can&#39;t undo a match on a\""
+    it "offers undo when out of restaurants" do
+      renders (Active swiper { history = [ nope "a" ] } NoneLeft) "Undo last swipe"
+      rendersNot (Active swiper NoneLeft) "Undo last swipe"
+    it "brings a card back from the side it left, and says so" do
+      renders (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) "animate-back-left"
+      renders (Active swiper { returned = Just (yes "a") } (Swiping (restaurant "a"))) "animate-back-right"
+      renders (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) "Brought back a"
     it "shows a toast for a later match over the cards" do
       renders (Active swiper { toast = Just { match: restaurant "a", leaving: false } } (Swiping (restaurant "b"))) "It&#39;s a match: "
       renders (Active swiper { toast = Just { match: restaurant "a", leaving: false } } (Swiping (restaurant "b"))) "aria-label=\"Dismiss\""

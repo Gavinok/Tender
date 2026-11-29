@@ -2,6 +2,7 @@ module Tender.Api
   ( ApiError(..)
   , createSession
   , decide
+  , undo
   , getRestaurants
   , heartbeat
   , getVibe
@@ -14,12 +15,14 @@ module Tender.Api
   -- * The JSON sent and received, shared with the contract tests
   , RestaurantsRequest
   , DecisionRequest
+  , UndoRequest
   , PresenceRequest
   , VibeRequest
   , PlaceRequest
   , CeilingRequest
   , RestaurantsResponse
   , DecisionResponse
+  , UndoResponse
   , PresenceResponse
   , ErrorResponse
   ) where
@@ -50,6 +53,8 @@ type RestaurantsRequest = { user :: UserId, loc :: Maybe Loc, widenFrom :: Maybe
 
 type DecisionRequest = { user :: UserId, restaurant :: RestaurantId, liked :: Boolean }
 
+type UndoRequest = { user :: UserId, restaurant :: RestaurantId }
+
 type PresenceRequest = { user :: UserId }
 
 type VibeRequest = { chips :: Array String }
@@ -74,6 +79,9 @@ type RestaurantsResponse =
 
 -- | `people`: everyone in the session, so progress shows on each swipe
 type DecisionResponse = { matches :: Array RestaurantId, othersLiked :: Array RestaurantId, people :: Array Person }
+
+-- | `undone` is false when the like made a match, which stays
+type UndoResponse = { undone :: Boolean, matches :: Array RestaurantId, othersLiked :: Array RestaurantId, people :: Array Person }
 
 -- | `next`: seconds until the next heartbeat
 type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int }
@@ -156,6 +164,10 @@ joinSession (SessionId s) returning =
 -- | that this user hasn't decided on yet.
 decide :: UserId -> RestaurantId -> Boolean -> Aff (Either ApiError DecisionResponse)
 decide user restaurant liked = post "decision" ({ user, restaurant, liked } :: DecisionRequest)
+
+-- | Take back this user's decision on a restaurant
+undo :: UserId -> RestaurantId -> Aff (Either ApiError UndoResponse)
+undo user restaurant = post "undo" ({ user, restaurant } :: UndoRequest)
 
 -- | Restaurants for the user's session. The session searches from the first
 -- | location anyone in it sent, so everyone gets the same restaurants. A user

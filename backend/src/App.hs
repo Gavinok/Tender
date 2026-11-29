@@ -170,6 +170,16 @@ visitorOf = do
         -- Running locally: the connection's address, without its port
         _ -> T.dropWhileEnd (/= ':') . T.pack . show . remoteHost <$> request
 
+{- | Where the session stands for this user after a change: their matches,
+what others liked that they haven't decided on, and everyone's progress
+-}
+sessionState :: Env -> U.User -> IO DecisionResponse
+sessionState env u = do
+    (matches, others, members) <- withConn (envDb env) $ \c ->
+        (,,) <$> matchesFor c u <*> othersLiked c u <*> sessionMembers c (U.session u)
+    (now, seenBy) <- lookupAll (envPresence env)
+    pure (DecisionResponse matches others (people now (U.userId u) members seenBy))
+
 -- | The lobby's shared choices for the session
 lobbyState :: Connection -> U.SessionId -> IO Lobby
 lobbyState c s = uncurry Lobby <$> getVibe c s <*> getPlace c s <*> getCraving c s <*> getCeiling c s
@@ -481,12 +491,26 @@ app env = do
             Just _ | let RestaurantId t = r in T.length t > maxIdLength -> errorResponse status400 "Invalid restaurant"
             Just u -> do
                 spendWrite env
-                (matches, others, members) <- liftIO $ db $ \c -> do
+                liftIO $ do
                     seenNow (envPresence env) (U.userId u)
-                    recordDecision c (Decision (U.userId u) r l)
-                    (,,) <$> matchesFor c u <*> othersLiked c u <*> sessionMembers c (U.session u)
-                (now, seenBy) <- liftIO $ lookupAll (envPresence env)
-                json (DecisionResponse matches others (people now (U.userId u) members seenBy))
+                    db $ \c -> recordDecision c (Decision (U.userId u) r l)
+                liftIO (sessionState env u) >>= json
+
+    -- Taking back a swipe. Not a like that made a match, which someone else
+    -- has been told about; a repeat is harmless.
+    post "/api/undo" $ do
+        UndoRequest uid r <- jsonData
+        found <- liftIO $ db $ \c -> getUser c uid
+        case found of
+            Nothing -> errorResponse status404 "Unknown user"
+            Just _ | let RestaurantId t = r in T.length t > maxIdLength -> errorResponse status400 "Invalid restaurant"
+            Just u -> do
+                spendWrite env
+                outcome <- liftIO $ do
+                    seenNow (envPresence env) (U.userId u)
+                    db $ \c -> undoDecision c u r
+                state <- liftIO (sessionState env u)
+                json (UndoResponse (outcome /= AlreadyMatched) state)
 
     -- Anything else: the frontend's files, and its page for every other path
     -- (such as /<session>) so links work. Only when a frontend is configured.

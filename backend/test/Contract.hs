@@ -41,6 +41,7 @@ spec = do
         it "the session and user ids" $ goldenJSON "ids-response" (SessionId UUID.nil, someone)
         it "restaurants" $ goldenJSON "restaurants-response" (RestaurantsResponse [pho, fishStore] [restaurantId pho] [Patio, Veggie] (Just "ramen") (ceilingOf 30) 5000 50000)
         it "a decision" $ goldenJSON "decision-response" (DecisionResponse [restaurantId pho] [restaurantId fishStore] everyStatus)
+        it "undoing a swipe" $ goldenJSON "undo-response" [UndoResponse True (DecisionResponse [] [restaurantId fishStore] everyStatus), UndoResponse False (DecisionResponse [restaurantId pho] [] everyStatus)]
         it "who's in the session" $ goldenJSON "presence-response" (PresenceResponse everyStatus [restaurantId pho] 10)
         it "the lobby" $ goldenJSON "lobby-response" [Lobby [] False Nothing Nothing Nothing, Lobby allChips True (Just fernwood) (Just "ramen") (ceilingOf 30)]
         it "place lookups" $ goldenJSON "places-response" [Found fernwood "Fernwood, Victoria, BC, Canada"]
@@ -52,6 +53,7 @@ spec = do
         it "restaurants, without a location" $
             "restaurants-request-without-location" `decodesTo` RestaurantsRequest someone Nothing Nothing
         it "a decision" $ "decision-request" `decodesTo` DecisionRequest someone (restaurantId pho) True
+        it "undoing a swipe" $ "undo-request" `decodesTo` UndoRequest someone (restaurantId pho)
         it "a heartbeat" $ "presence-request" `decodesTo` PresenceRequest someone
         it "the vibe" $ "vibe-request" `decodesTo` VibeRequest ["patio", "veggie"]
         it "where they're eating" $ "place-request" `decodesTo` PlaceRequest (Just fernwood)

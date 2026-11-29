@@ -7,6 +7,8 @@ module Tender.App
   , Picker
   , Swiper
   , Decision
+  , Swipe
+  , canUndo
   , Toast
   , init
   , update
@@ -16,7 +18,7 @@ import Prelude
 
 import Data.Monoid (guard)
 
-import Data.Array (cons, drop, elem, filter, head, length, null, snoc, uncons)
+import Data.Array (cons, drop, elem, filter, head, length, null, snoc, take, uncons)
 import Data.Bifunctor (lmap)
 import Data.String (trim)
 import Data.Either (Either(..), either)
@@ -28,7 +30,7 @@ import Effect.Class (liftEffect)
 import Data.Tuple (Tuple)
 import Data.Tuple.Nested ((/\))
 import Flame (Update)
-import Tender.Api (ApiError(..), PresenceResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe)
+import Tender.Api (ApiError(..), PresenceResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, UndoResponse, undo)
 import Data.Int (toNumber)
 import Tender.Vibe (Chip, Vibe)
 import Tender.Swipe (flyOut)
@@ -81,7 +83,21 @@ type Swiper =
   , craving :: Maybe String
   -- | The most a meal can cost a person, in dollars
   , ceiling :: Maybe Int
+  -- | The last few swipes, newest first, to take back
+  , history :: Array Swipe
+  -- | A swipe or an undo is on its way to the server, so undo waits: it
+  -- | could otherwise overtake the swipe it takes back
+  , waiting :: Boolean
+  -- | The swipe just taken back, whose card flies back in from its side
+  , returned :: Maybe Swipe
   }
+
+-- | A swipe that can be taken back, unless it made a match
+type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
+
+-- | How many swipes can be taken back in a row
+undoDepth :: Int
+undoDepth = 5
 
 -- | A match mentioned over the cards. `leaving` while it slides away.
 type Toast = { match :: Restaurant, leaving :: Boolean }
@@ -167,6 +183,11 @@ data Message
   | ClearPlace
   | Like
   | Dislike
+  -- | Take back the last swipe
+  | Undo
+  -- | The server's answer to taking back this swipe, or Nothing if it
+  -- | couldn't be reached
+  | Undid Swipe (Maybe UndoResponse)
   -- | A swipe couldn't be sent, so it's kept to try again
   | NotSent Decision
   | RetryUnsent
@@ -236,6 +257,27 @@ swipeFailed d = case _ of
 retryLater :: Aff (Maybe Message)
 retryLater = delay (Milliseconds 5000.0) $> Just RetryUnsent
 
+-- | Whether the newest swipe can be taken back now: nothing is on its way to
+-- | the server or waiting to be sent, it didn't make a match, and a card or
+-- | the out-of-restaurants screen is showing
+canUndo :: Swiper -> Screen -> Boolean
+canUndo swiper screen = not swiper.waiting && null swiper.unsent && maybe false (not <<< _.matched) (head swiper.history) && showing
+  where
+  showing = case screen of
+    Swiping _ -> true
+    NoneLeft -> true
+    _ -> false
+
+-- | Add a swipe to the ones that can be taken back, keeping the last few
+remember :: Swipe -> Array Swipe -> Array Swipe
+remember swipe history = take undoDepth (cons swipe history)
+
+-- | The newest swipe made a match after all
+markMatched :: Array Swipe -> Array Swipe
+markMatched history = case uncons history of
+  Just { head: newest, tail } -> cons newest { matched = true } tail
+  Nothing -> history
+
 -- | A typed craving, or Nothing for blank
 tidy :: String -> Maybe String
 tidy typed = if trim typed == "" then Nothing else Just (trim typed)
@@ -295,8 +337,8 @@ orFail = either failed
 -- | Show the next restaurant, or say there are none left
 advance :: Swiper -> Tuple Model (Array (Aff (Maybe Message)))
 advance swiper = case uncons swiper.upcoming of
-  Nothing -> Active swiper NoneLeft /\ []
-  Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, detailsOpen = false } (Swiping head) /\ []
+  Nothing -> Active swiper { returned = Nothing } NoneLeft /\ []
+  Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, detailsOpen = false, returned = Nothing } (Swiping head) /\ []
 
 -- | Mention a match over whatever screen follows
 withToast :: Restaurant -> Tuple Model (Array (Aff (Maybe Message))) -> Model
@@ -447,7 +489,7 @@ update model = case model, _ of
       -- Only reached when nobody else in the session has a location either
       noLocation problem e = LocationFailed session user problem (errorText e)
     in
-      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing } Fetching
+      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing } Fetching
         /\
           [ Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
           -- Soon after the search, so the server knows what the user was shown
@@ -514,12 +556,12 @@ update model = case model, _ of
   Active swiper NoneLeft, SearchFurther | swiper.radius < swiper.maxRadius ->
     Active swiper Fetching /\ [ Just <<< orFail Loaded <$> getRestaurants swiper.user swiper.loc (Just swiper.radius) ]
 
-  Active swiper (Swiping r), Like -> model /\
+  Active swiper (Swiping r), Like -> Active swiper { waiting = true } (Swiping r) /\
     [ do
         liftEffect $ flyOut Swipe.Right
         decide swiper.user r.id true <#> Just <<< either (swipeFailed { id: r.id, liked: true }) \d -> Decided { id: r.id, liked: true, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
     ]
-  Active swiper (Swiping r), Dislike -> model /\
+  Active swiper (Swiping r), Dislike -> Active swiper { waiting = true } (Swiping r) /\
     [ do
         liftEffect $ flyOut Swipe.Left
         decide swiper.user r.id false <#> Just <<< either (swipeFailed { id: r.id, liked: false }) \d -> Decided { id: r.id, liked: false, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
@@ -528,7 +570,8 @@ update model = case model, _ of
   Active swiper (Swiping r), Decided d | r.id == d.id ->
     let
       liked = if d.liked then cons r swiper.liked else swiper.liked
-      { new, swiper: next } = newMatches d.matches swiper { upcoming = likedFirst d.othersLiked swiper.upcoming, othersLiked = d.othersLiked, liked = liked, people = d.people }
+      swipe = { restaurant: r, liked: d.liked, matched: d.liked && elem r.id d.matches }
+      { new, swiper: next } = newMatches d.matches swiper { upcoming = likedFirst d.othersLiked swiper.upcoming, othersLiked = d.othersLiked, liked = liked, people = d.people, history = remember swipe swiper.history, waiting = false }
     in
       -- Celebrate the first match, newest first; later ones get a toast so
       -- swiping isn't interrupted. Any others are in the list of matches.
@@ -538,18 +581,18 @@ update model = case model, _ of
           | otherwise -> withToast m (advance next) /\ [ liftEffect vibrate $> Nothing, delay (Milliseconds 5000.0) $> Just (HideToast m.id) ]
         Nothing -> advance next
   -- Late, but who's here and how far along is still news
-  Active swiper screen, Decided d -> Active swiper { people = d.people } screen /\ []
+  Active swiper screen, Decided d -> Active swiper { people = d.people, waiting = false } screen /\ []
   -- The card has already flown off, so carry on with the next and keep trying
   -- quietly. Only a vanished session is worth stopping for.
   Active swiper screen, NotSent d ->
     let
-      queued = swiper { unsent = snoc swiper.unsent d }
+      queued = swiper { unsent = snoc swiper.unsent d, waiting = false }
       retry = guard (null swiper.unsent) [ retryLater ]
     in
       case screen of
         Swiping r | r.id == d.id ->
           let
-            next = queued { liked = if d.liked then cons r queued.liked else queued.liked }
+            next = queued { liked = if d.liked then cons r queued.liked else queued.liked, history = remember { restaurant: r, liked: d.liked, matched: false } queued.history }
             shown /\ effects = advance next
           in
             shown /\ (effects <> retry)
@@ -571,6 +614,45 @@ update model = case model, _ of
   Active swiper _, KeyPressed "Escape" | swiper.showMatches -> update model ToggleMatches
   Active swiper _, KeyPressed "Escape" | swiper.showSession -> update model ToggleSession
   Active swiper (Swiping _), KeyPressed "Escape" | swiper.detailsOpen -> update model ToggleDetails
+  -- Taking back the newest swipe. Not optimistic: the card comes back once
+  -- the server has forgotten the decision.
+  Active swiper screen, Undo | canUndo swiper screen -> case head swiper.history of
+    Just swipe -> Active swiper { waiting = true } screen /\
+      [ undo swiper.user swipe.restaurant.id <#> Just <<< Undid swipe <<< either (const Nothing) Just ]
+    Nothing -> model /\ []
+  -- Taken back: the card in front goes back on the pile, and the swiped one
+  -- comes back from the side it left
+  Active swiper screen, Undid swipe (Just r) | r.undone ->
+    let
+      pile = case screen of
+        Swiping current -> cons current swiper.upcoming
+        _ -> swiper.upcoming
+    in
+      Active
+        swiper
+          { upcoming = pile
+          , history = drop 1 swiper.history
+          , liked = filter (\l -> l.id /= swipe.restaurant.id) swiper.liked
+          , othersLiked = r.othersLiked
+          , people = r.people
+          , waiting = false
+          , returned = Just swipe
+          , photo = 0
+          , detailsOpen = false
+          }
+        (Swiping swipe.restaurant)
+        /\ []
+  -- It made a match after all, since someone else liked it meanwhile: it
+  -- stays, and the match is news
+  Active swiper screen, Undid _ (Just r) ->
+    let
+      { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, people = r.people, othersLiked = r.othersLiked, waiting = false }
+    in
+      case head new of
+        Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ liftEffect vibrate $> Nothing, delay (Milliseconds 5000.0) $> Just (HideToast m.id) ]
+        Nothing -> Active next screen /\ []
+  Active swiper screen, Undid _ Nothing -> Active swiper { waiting = false } screen /\ []
+  Active swiper _, KeyPressed key | key == "Backspace" || key == "z", not (sheetOpen swiper) -> update model Undo
   -- Arrow keys swipe, but not from behind an open sheet
   Active swiper (Swiping _), KeyPressed "ArrowRight" | not (sheetOpen swiper) -> update model Like
   Active swiper (Swiping _), KeyPressed "ArrowLeft" | not (sheetOpen swiper) -> update model Dislike

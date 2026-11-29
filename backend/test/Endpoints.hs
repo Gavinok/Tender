@@ -164,6 +164,27 @@ spec = do
                 _ <- search u
                 price s (Just 60) `respondsWith` Lobby [] True Nothing Nothing (ceilingOf 20)
 
+        describe "POST /api/undo" $ do
+            let decide u r l = postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= (r :: Text), "liked" .= l]))
+                undo u r = postJSON "/api/undo" (encode (object ["user" .= u, "restaurant" .= (r :: Text)]))
+                undone = MatchBody (\_ body -> if "\"undone\":true" `S8.isInfixOf` L8.toStrict body then Nothing else Just "not undone")
+                kept = MatchBody (\_ body -> if "\"undone\":false" `S8.isInfixOf` L8.toStrict body then Nothing else Just "was undone")
+            it "takes back a swipe, and is harmless repeated" $ do
+                (_, u) <- joined
+                _ <- decide u "p1" False
+                undo u "p1" `shouldRespondWith` 200{matchBody = undone}
+                undo u "p1" `shouldRespondWith` 200{matchBody = undone}
+            it "keeps a like that made a match" $ do
+                s <- newSession
+                let path = "/api/addtosession/" <> encodeText s
+                a <- unquote . simpleBody <$> get path
+                b <- unquote . simpleBody <$> get path
+                _ <- decide a "p1" True
+                _ <- decide b "p1" True
+                undo a "p1" `shouldRespondWith` 200{matchBody = kept}
+            it "doesn't know a user who never joined" $
+                undo ("00000000-0000-0000-0000-000000000000" :: Text) "p1" `shouldRespondWith` 404
+
         describe "what the group is craving" $ do
             let crave s t = postJSON ("/api/craving/" <> encodeText s) (encode (object ["craving" .= (t :: Text)]))
             it "is shared in the lobby, tidied, and cleared when blank" $ do

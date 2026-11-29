@@ -149,8 +149,8 @@ test("the README's screenshots", async ({ browser, page }) => {
   await page.getByRole("button", { name: "Start swiping" }).click();
   await page.getByRole("button", { name: "Session: 3 here" }).waitFor();
   const card = await shot(page);
-  await page.getByRole("button", { name: "Nope" }).click();
-  await page.getByRole("button", { name: "Like" }).click();
+  await page.getByRole("button", { name: "Nope", exact: true }).click();
+  await page.getByRole("button", { name: "Like", exact: true }).click();
   await expect(page.getByText("It's a match!", { exact: true })).toBeVisible();
   const match = await shot(page);
 
