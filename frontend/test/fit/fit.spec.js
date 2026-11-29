@@ -72,6 +72,7 @@ for (const phone of PHONES) {
       test.info().annotations.push({ type: "overflow", description: `${String(await overflow(page))}px` });
       await fitsAndTaps(page.getByRole("button", { name: "Share invite" }));
       await fitsAndTaps(start);
+      await fitsAndTaps(page.getByLabel("Price per person"));
       await noSideways(page);
       const qr = await page.getByRole("img", { name: "QR code to join this session" }).boundingBox();
       expect(qr?.height).toBeGreaterThanOrEqual(SMALLEST_QR);

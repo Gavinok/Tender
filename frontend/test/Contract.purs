@@ -24,7 +24,7 @@ import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Effect.Exception (error)
 import Foreign (Foreign)
-import Tender.Api (DecisionRequest, DecisionResponse, ErrorResponse, PlaceRequest, PresenceRequest, PresenceResponse, RestaurantsRequest, RestaurantsResponse, VibeRequest)
+import Tender.Api (CeilingRequest, DecisionRequest, DecisionResponse, ErrorResponse, PlaceRequest, PresenceRequest, PresenceResponse, RestaurantsRequest, RestaurantsResponse, VibeRequest)
 import Tender.Types (Found, RestaurantId(..), SessionId, UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.Vibe (Vibe)
@@ -55,8 +55,11 @@ spec = describe "contract with the backend" do
     decodes "lobby-response" \(lobbies :: Array Vibe) -> do
       map (map _.name <<< _.place) lobbies `shouldEqual` [ Nothing, Just "Fernwood" ]
       -- The chips come from the backend, labels and all
-      map (map _.id <<< take 2 <<< _.choices) lobbies `shouldEqual` [ [ "cheap", "fancy" ], [ "cheap", "fancy" ] ]
-      map (map _.label <<< take 1 <<< _.choices) lobbies `shouldEqual` [ [ "💸 Cheap eats" ], [ "💸 Cheap eats" ] ]
+      map (map _.id <<< take 2 <<< _.choices) lobbies `shouldEqual` [ [ "patio", "date-night" ], [ "patio", "date-night" ] ]
+      map (map _.label <<< take 1 <<< _.choices) lobbies `shouldEqual` [ [ "☀️ Patio" ], [ "☀️ Patio" ] ]
+      -- The price ceiling, and the amounts on offer
+      map _.ceiling lobbies `shouldEqual` [ Nothing, Just 30 ]
+      map _.ceilings lobbies `shouldEqual` [ [ 20, 30, 40, 60 ], [ 20, 30, 40, 60 ] ]
     decodes "places-response" \(found :: Array Found) ->
       map _.address found `shouldEqual` [ "Fernwood, Victoria, BC, Canada" ]
     decodes "error-response" \(e :: ErrorResponse) ->
@@ -69,6 +72,8 @@ spec = describe "contract with the backend" do
     pins "presence-request" ({ user: someone } :: PresenceRequest)
     pins "vibe-request" ({ chips: [ "patio", "veggie" ] } :: VibeRequest)
     pins "place-request" ({ place: Just { name: "Fernwood", latitude: 48.43, longitude: -123.34 } } :: PlaceRequest)
+    pins "ceiling-request" ({ ceiling: Just 30 } :: CeilingRequest)
+    pins "ceiling-request-any" ({ ceiling: Nothing } :: CeilingRequest)
     pins "place-request-clear" ({ place: Nothing } :: PlaceRequest)
   where
   someone = UserId "00000000-0000-0000-0000-000000000000"

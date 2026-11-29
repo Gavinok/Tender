@@ -56,6 +56,8 @@ spec = do
         it "the vibe" $ "vibe-request" `decodesTo` VibeRequest ["patio", "veggie"]
         it "where they're eating" $ "place-request" `decodesTo` PlaceRequest (Just fernwood)
         it "back to their own locations" $ "place-request-clear" `decodesTo` PlaceRequest Nothing
+        it "a price ceiling" $ "ceiling-request" `decodesTo` CeilingRequest (Just 30)
+        it "any price" $ "ceiling-request-any" `decodesTo` CeilingRequest Nothing
   where
     someone = UserId UUID.nil
     fernwood = Place "Fernwood" (Loc 48.43 (-123.34))
