@@ -160,7 +160,7 @@ instance ToJSON Ceiling where
 
 -- | The amounts on offer
 ceilings :: [Int]
-ceilings = [20, 30, 40, 60]
+ceilings = [10, 20, 30, 40, 60]
 
 -- | One of the amounts on offer
 ceilingOf :: Int -> Maybe Ceiling
