@@ -6,6 +6,7 @@ module Wire (
     RestaurantsRequest (..),
     VibeRequest (..),
     CravingRequest (..),
+    CeilingRequest (..),
     PlaceRequest (..),
     PresenceRequest (..),
     DecisionRequest (..),
@@ -24,7 +25,7 @@ import GHC.Generics (Generic)
 import Presence (Person)
 import Restaurant (Loc, Restaurant, RestaurantId)
 import User qualified as U
-import Vibe (Chip, Place, allChips, chipId)
+import Vibe (Ceiling, Chip, Place, allChips, ceilings, chipId)
 
 -- | POST /api/restaurants
 data RestaurantsRequest = RestaurantsRequest
@@ -53,6 +54,13 @@ newtype CravingRequest = CravingRequest Text
 
 instance FromJSON CravingRequest where
     parseJSON = withObject "CravingRequest" $ \o -> CravingRequest <$> o .: "craving"
+
+-- | POST /api/ceiling/:session: dollars a person, or null for any price
+newtype CeilingRequest = CeilingRequest (Maybe Int)
+    deriving stock (Eq, Show)
+
+instance FromJSON CeilingRequest where
+    parseJSON = withObject "CeilingRequest" $ \o -> CeilingRequest <$> o .:? "ceiling"
 
 -- | POST /api/place/:session: where they're eating, or null for their own locations
 newtype PlaceRequest = PlaceRequest (Maybe Place)
@@ -84,6 +92,7 @@ data RestaurantsResponse = RestaurantsResponse
     , rrOthersLiked :: [RestaurantId]
     , rrVibe :: [Chip]
     , rrCraving :: Maybe Text
+    , rrCeiling :: Maybe Ceiling
     , rrRadius :: Double
     , rrMaxRadius :: Double
     }
@@ -95,6 +104,7 @@ instance ToJSON RestaurantsResponse where
             , "othersLiked" .= rrOthersLiked r
             , "vibe" .= rrVibe r
             , "craving" .= rrCraving r
+            , "ceiling" .= rrCeiling r
             , "radius" .= rrRadius r
             , "maxRadius" .= rrMaxRadius r
             ]
@@ -132,6 +142,7 @@ data Lobby = Lobby
     , lobbyLocked :: Bool
     , lobbyPlace :: Maybe Place
     , lobbyCraving :: Maybe Text
+    , lobbyCeiling :: Maybe Ceiling
     }
 
 instance ToJSON Lobby where
@@ -143,6 +154,9 @@ instance ToJSON Lobby where
             , "locked" .= lobbyLocked l
             , "place" .= lobbyPlace l
             , "craving" .= lobbyCraving l
+            , "ceiling" .= lobbyCeiling l
+            , -- What the lobby offers, so the frontend shows what the backend allows
+              "ceilings" .= ceilings
             ]
 
 -- | Any error, with a message the frontend can show

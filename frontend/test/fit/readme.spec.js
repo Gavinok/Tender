@@ -13,6 +13,9 @@ import { expect, test } from "@playwright/test";
 const OUTPUT = path.resolve("../docs/screenshots.jpg");
 const TWEMOJI = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@v16.0.1/assets/svg";
 const OK = 200;
+// The price ceilings the backend offers, in dollars a person
+// eslint-disable-next-line no-magic-numbers -- the amounts themselves
+const CEILINGS = [20, 30, 40, 60];
 const PHONE = { width: 390, height: 844 };
 const SHARP = 2;
 const GAP = 16;
@@ -23,8 +26,6 @@ const SETTLE = 800;
 const AN_HOUR = 3600;
 
 const vibe = [
-  { id: "cheap", label: "💸 Cheap eats" },
-  { id: "fancy", label: "✨ Treat yourself" },
   { id: "patio", label: "☀️ Patio" },
   { id: "date-night", label: "🕯️ Date night" },
   { id: "big-group", label: "👯 Big group" },
@@ -67,7 +68,7 @@ const restaurants = [
 const answers = [
   ["/api/newsession", "00000000-0000-0000-0000-000000000001"],
   ["/api/addtosession", "00000000-0000-0000-0000-000000000002"],
-  ["/api/vibe", { chips: chosen.map((chip) => chip.id), choices: vibe, locked: false, place: null, craving: "pho" }],
+  ["/api/vibe", { chips: chosen.map((chip) => chip.id), choices: vibe, locked: false, place: null, craving: "pho", ceiling: 30, ceilings: CEILINGS }],
   ["/api/presence", {
     matches: [],
     next: AN_HOUR,

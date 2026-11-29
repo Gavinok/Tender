@@ -3,11 +3,12 @@
 -- | Restaurants as sent to the frontend. They come fresh from a source
 -- | (Google Places, Yelp or OpenStreetMap) for each search and are not
 -- | stored, since Google's and Yelp's terms only allow keeping ids.
-module Restaurant (Restaurant (..), Source (..), Photo (..), PhotoSource (..), Author (..), Summary (..), Review (..), Loc (..), metres, RestaurantId (..), Price (..), priceFromSymbol, maxMoreCategories) where
+module Restaurant (Restaurant (..), Source (..), Photo (..), PhotoSource (..), Author (..), Summary (..), Review (..), Loc (..), metres, RestaurantId (..), Price (..), PriceRange (..), priceRangeText, priceFromSymbol, maxMoreCategories) where
 
 import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.=))
 import Data.Text (Text)
+import Data.Text qualified as T
 import Database.SQLite.Simple.FromField (FromField)
 import Database.SQLite.Simple.ToField (ToField)
 import GHC.Generics (Generic)
@@ -53,6 +54,28 @@ priceSymbol = \case
     Moderate -> "$$"
     Expensive -> "$$$"
     VeryExpensive -> "$$$$"
+
+{- | What a meal costs a person, as Google says, in the place's own currency,
+e.g. 20 to 30 CAD. No top end for ranges like "$100+".
+-}
+data PriceRange = PriceRange
+    { rangeFrom :: Int
+    , rangeTo :: Maybe Int
+    , rangeCurrency :: Text
+    }
+    deriving stock (Eq, Show)
+
+-- | As Google Maps shows it, e.g. "$20–30" or "€100+"
+priceRangeText :: PriceRange -> Text
+priceRangeText (PriceRange from to currency) =
+    symbol <> T.pack (show from) <> maybe "+" (("–" <>) . T.pack . show) to
+  where
+    symbol
+        | currency `elem` ["USD", "CAD", "AUD", "NZD", "MXN"] = "$"
+        | currency == "EUR" = "€"
+        | currency == "GBP" = "£"
+        | currency == "JPY" = "¥"
+        | otherwise = currency <> " "
 
 -- | From the symbols Yelp uses, "$" to "$$$$"
 priceFromSymbol :: Text -> Maybe Price
@@ -123,7 +146,7 @@ data Restaurant = Restaurant
     , rating :: Maybe Double
     , price :: Maybe Price
     -- ^ \$ to $$$$
-    , priceRange :: Maybe Text
+    , priceRange :: Maybe PriceRange
     -- ^ What a meal costs, e.g. "$20–30", shown instead of the price when known
     , category :: Maybe Text
     , moreCategories :: [Text]
@@ -155,7 +178,7 @@ instance ToJSON Restaurant where
             , "name" .= name r
             , "url" .= url r
             , "rating" .= rating r
-            , "price" .= (priceRange r <|> priceSymbol <$> price r)
+            , "price" .= ((priceRangeText <$> priceRange r) <|> priceSymbol <$> price r)
             , "category" .= category r
             , "moreCategories" .= moreCategories r
             , "address" .= address r

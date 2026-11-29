@@ -17,6 +17,7 @@ module Places (
 
 import Control.Applicative ((<|>))
 import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad ((>=>))
 import Data.Aeson (Value, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types qualified as AT
@@ -42,16 +43,20 @@ import Network.HTTP.Simple (
     setRequestQueryString,
  )
 import Provider (Provider (..))
-import Restaurant (Author (..), Loc (..), Photo (..), PhotoSource (..), Price (..), Restaurant (..), Review (..), Source (..), Summary (..), maxMoreCategories, metres)
-import Vibe (Chip, Found (..), Place (..), Search (..), allChips, chipFields, chipId, priceLevels, queryTerms, wantsOpenNow)
+import Restaurant (Author (..), Loc (..), Photo (..), PhotoSource (..), Price (..), PriceRange (..), Restaurant (..), Review (..), Source (..), Summary (..), maxMoreCategories, metres)
+import Text.Read (readMaybe)
+import Vibe (Ceiling, Chip, Found (..), Place (..), Search (..), allChips, chipFields, chipId, fitsUnder, priceLevels, queryTerms, wantsOpenNow)
 
 newtype PlacesKey = PlacesKey BS.ByteString
 
 -- | The most popular places nearby, or a text search when the group picked a vibe
 googlePlaces :: PlacesKey -> Provider
-googlePlaces key = Provider "Google Places" $ \(Search l chips radius inner wanted) ->
-    let search centre r = if null chips && isNothing wanted then searchNearby key centre r else searchText key centre wanted chips r
-     in fmap (rankFor chips)
+googlePlaces key = Provider "Google Places" $ \(Search l chips radius inner wanted most) ->
+    let search centre r =
+            if null chips && isNothing wanted && isNothing most
+                then searchNearby key centre r
+                else searchText key centre wanted most chips r
+     in fmap (rankFor chips . filter (maybe (const True) fitsUnder most))
             <$> if inner <= 0
                 then search l radius
                 else ringSearch l inner radius search
@@ -148,8 +153,8 @@ searchNearby key l radius =
             ]
 
 -- | Up to 20 places matching the vibe within the radius in metres
-searchText :: PlacesKey -> Loc -> Maybe Text -> [Chip] -> Double -> IO (Either FetchError [Restaurant])
-searchText key l wanted chips radius =
+searchText :: PlacesKey -> Loc -> Maybe Text -> Maybe Ceiling -> [Chip] -> Double -> IO (Either FetchError [Restaurant])
+searchText key l wanted most chips radius =
     fetchJSON searchTimeout parsePlaces
         $ withKey key [("X-Goog-FieldMask", fieldMask)]
         $ setRequestBodyJSON body
@@ -163,7 +168,7 @@ searchText key l wanted chips radius =
               "locationRestriction" .= object ["rectangle" .= boxAround l radius]
             , "openNow" .= wantsOpenNow chips
             ]
-                <> ["priceLevels" .= levels | let levels = priceLevels chips, not (null levels)]
+                <> ["priceLevels" .= priceLevels c | Just c <- [most]]
 
 -- | The rectangle around a circle of the given radius in metres
 boxAround :: Loc -> Double -> Value
@@ -300,21 +305,17 @@ parsePlaces = withObject "SearchNearbyResponse" $ \o ->
 {- | Google's range for a meal as Maps shows it, e.g. "$20–30", or "$100+"
 when there's no top end
 -}
-parsePriceRange :: Value -> AT.Parser Text
+parsePriceRange :: Value -> AT.Parser PriceRange
 parsePriceRange = withObject "PriceRange" $ \r -> do
     start <- r .: "startPrice"
-    from <- start .: "units"
+    from <- start .: "units" >>= whole
     currency <- start .: "currencyCode"
-    to <- r .:? "endPrice" >>= traverse (.: "units")
-    pure (currencySymbol currency <> from <> maybe "+" ("–" <>) to)
+    to <- r .:? "endPrice" >>= traverse ((.: "units") >=> whole)
+    pure (PriceRange from to currency)
   where
-    currencySymbol :: Text -> Text
-    currencySymbol c
-        | c `elem` ["USD", "CAD", "AUD", "NZD", "MXN"] = "$"
-        | c == "EUR" = "€"
-        | c == "GBP" = "£"
-        | c == "JPY" = "¥"
-        | otherwise = c <> " "
+    -- Google sends whole units as a string, e.g. "20"
+    whole :: Text -> AT.Parser Int
+    whole t = maybe (fail ("Not a whole number: " <> T.unpack t)) pure (readMaybe (T.unpack t))
 
 priceFromLevel :: Text -> Maybe Price
 priceFromLevel = \case

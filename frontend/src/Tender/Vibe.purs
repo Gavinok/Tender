@@ -12,4 +12,6 @@ type Chip = { id :: String, label :: String }
 -- | The chips to pick from and the ones picked, what the group typed it's
 -- | craving, where they're eating, and whether someone has started swiping,
 -- | which locks them
-type Vibe = { chips :: Array String, choices :: Array Chip, locked :: Boolean, place :: Maybe Place, craving :: Maybe String }
+-- | `ceiling` is the most a meal can cost a person, in dollars, and
+-- | `ceilings` the amounts the backend offers
+type Vibe = { chips :: Array String, choices :: Array Chip, locked :: Boolean, place :: Maybe Place, craving :: Maybe String, ceiling :: Maybe Int, ceilings :: Array Int }

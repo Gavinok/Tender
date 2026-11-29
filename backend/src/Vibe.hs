@@ -1,12 +1,11 @@
 -- | Vibe chips a group picks in the lobby, and what each means for the search
-module Vibe (Chip (..), Search (..), Place (..), Found (..), defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, priceLevels, wantsOpenNow, craving, maxCraving) where
+module Vibe (Chip (..), Search (..), Place (..), Found (..), Ceiling, ceilingOf, ceilingDollars, ceilings, priceLevels, fitsUnder, defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, wantsOpenNow, craving, maxCraving) where
 
 import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.=))
-import Data.List (nub)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Restaurant (Loc (..))
+import Restaurant (Loc (..), PriceRange (..), Restaurant (priceRange))
 
 -- | Where the group is eating, when they've said rather than use their locations
 data Place = Place
@@ -38,9 +37,7 @@ instance ToJSON Found where
         object ["name" .= n, "address" .= address, "latitude" .= lat, "longitude" .= lon]
 
 data Chip
-    = Cheap
-    | Fancy
-    | Patio
+    = Patio
     | DateNight
     | BigGroup
     | Veggie
@@ -62,6 +59,8 @@ data Search = Search
     -}
     , searchCraving :: Maybe Text
     -- ^ What the group typed they're in the mood for, e.g. "ramen"
+    , searchCeiling :: Maybe Ceiling
+    -- ^ The most a meal can cost a person
     }
     deriving stock (Show)
 
@@ -83,8 +82,6 @@ is defined only here.
 -}
 chipLabel :: Chip -> Text
 chipLabel = \case
-    Cheap -> "💸 Cheap eats"
-    Fancy -> "✨ Treat yourself"
     Patio -> "☀️ Patio"
     DateNight -> "🕯️ Date night"
     BigGroup -> "👯 Big group"
@@ -100,8 +97,6 @@ instance ToJSON Chip where
 
 chipId :: Chip -> Text
 chipId = \case
-    Cheap -> "cheap"
-    Fancy -> "fancy"
     Patio -> "patio"
     DateNight -> "date-night"
     BigGroup -> "big-group"
@@ -153,14 +148,46 @@ chipFields = \case
     Brunch -> ["servesBrunch"]
     _ -> []
 
--- | Google price levels the chips allow; empty means any
-priceLevels :: [Chip] -> [Text]
-priceLevels chips = nub (concatMap levels chips)
-  where
-    levels = \case
-        Cheap -> ["PRICE_LEVEL_INEXPENSIVE", "PRICE_LEVEL_MODERATE"]
-        Fancy -> ["PRICE_LEVEL_EXPENSIVE", "PRICE_LEVEL_VERY_EXPENSIVE"]
-        _ -> []
+{- | The most a meal can cost a person, in dollars of the place's own
+currency. Only the amounts the lobby offers, which follow Google's own
+ranges ($10 to 20, $20 to 30, ...).
+-}
+newtype Ceiling = Ceiling Int
+    deriving stock (Eq, Show)
+
+instance ToJSON Ceiling where
+    toJSON (Ceiling d) = toJSON d
+
+-- | The amounts on offer
+ceilings :: [Int]
+ceilings = [20, 30, 40, 60]
+
+-- | One of the amounts on offer
+ceilingOf :: Int -> Maybe Ceiling
+ceilingOf d = if d `elem` ceilings then Just (Ceiling d) else Nothing
+
+ceilingDollars :: Ceiling -> Int
+ceilingDollars (Ceiling d) = d
+
+{- | Google's levels a place under the ceiling could have, a rough first cut
+since Google can't filter by dollars. In Victoria $ places ran $10 to 30 and
+\$$ ones $20 to 80. Google refuses PRICE_LEVEL_FREE in this filter.
+-}
+priceLevels :: Ceiling -> [Text]
+priceLevels (Ceiling d) =
+    ["PRICE_LEVEL_INEXPENSIVE"]
+        <> ["PRICE_LEVEL_MODERATE" | d >= 30]
+        <> ["PRICE_LEVEL_EXPENSIVE" | d >= 60]
+
+{- | Whether a place's whole range is within the ceiling: under $30 takes
+\$20 to 30 but not $20 to 60, and never an open-ended "$100+". A place
+without a range passes, as Google's levels already narrowed it.
+-}
+fitsUnder :: Ceiling -> Restaurant -> Bool
+fitsUnder (Ceiling d) r = case priceRange r of
+    Just (PriceRange _ (Just to) _) -> to <= d
+    Just (PriceRange _ Nothing _) -> False
+    Nothing -> True
 
 wantsOpenNow :: [Chip] -> Bool
 wantsOpenNow = elem OpenNow

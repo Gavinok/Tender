@@ -1,15 +1,14 @@
 [
     {
+        "ceiling": null,
+        "ceilings": [
+            20,
+            30,
+            40,
+            60
+        ],
         "chips": [],
         "choices": [
-            {
-                "id": "cheap",
-                "label": "💸 Cheap eats"
-            },
-            {
-                "id": "fancy",
-                "label": "✨ Treat yourself"
-            },
             {
                 "id": "patio",
                 "label": "☀️ Patio"
@@ -48,9 +47,14 @@
         "place": null
     },
     {
+        "ceiling": 30,
+        "ceilings": [
+            20,
+            30,
+            40,
+            60
+        ],
         "chips": [
-            "cheap",
-            "fancy",
             "patio",
             "date-night",
             "big-group",
@@ -61,14 +65,6 @@
             "open-now"
         ],
         "choices": [
-            {
-                "id": "cheap",
-                "label": "💸 Cheap eats"
-            },
-            {
-                "id": "fancy",
-                "label": "✨ Treat yourself"
-            },
             {
                 "id": "patio",
                 "label": "☀️ Patio"

@@ -26,7 +26,7 @@ import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
 import Provider (Provider (..))
 import Restaurant
-import Vibe (Chip (..), Found (..), Place (..))
+import Vibe (Chip (..), Found (..), Place (..), ceilingOf)
 import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..))
 
 -- | Always finds the same two places, without calling anyone
@@ -148,18 +148,34 @@ spec = do
                 decide b "p1" True `respondsWith` DecisionResponse [p1] [] [Person False Swiping 1 Nothing, Person True Swiping 1 Nothing]
                 decide a "p2" False `respondsWith` DecisionResponse [p1] [] [Person True Swiping 2 Nothing, Person False Swiping 1 Nothing]
 
+        describe "the price ceiling" $ do
+            let price s d = postJSON ("/api/ceiling/" <> encodeText s) (encode (object ["ceiling" .= (d :: Maybe Int)]))
+            it "is shared in the lobby and can go back to any price" $ do
+                s <- newSession
+                price s (Just 30) `respondsWith` Lobby [] False Nothing Nothing (ceilingOf 30)
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing Nothing (ceilingOf 30)
+                price s Nothing `respondsWith` Lobby [] False Nothing Nothing Nothing
+            it "only takes the prices on offer" $ do
+                s <- newSession
+                price s (Just 25) `shouldRespondWith` 400
+            it "locks once someone starts swiping" $ do
+                (s, u) <- joined
+                _ <- price s (Just 20)
+                _ <- search u
+                price s (Just 60) `respondsWith` Lobby [] True Nothing Nothing (ceilingOf 20)
+
         describe "what the group is craving" $ do
             let crave s t = postJSON ("/api/craving/" <> encodeText s) (encode (object ["craving" .= (t :: Text)]))
             it "is shared in the lobby, tidied, and cleared when blank" $ do
                 s <- newSession
-                crave s "  spicy   ramen " `respondsWith` Lobby [] False Nothing (Just "spicy ramen")
-                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing (Just "spicy ramen")
-                crave s " " `respondsWith` Lobby [] False Nothing Nothing
+                crave s "  spicy   ramen " `respondsWith` Lobby [] False Nothing (Just "spicy ramen") Nothing
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing (Just "spicy ramen") Nothing
+                crave s " " `respondsWith` Lobby [] False Nothing Nothing Nothing
             it "leaves the chips alone, and the chips leave it alone" $ do
                 s <- newSession
                 _ <- postJSON ("/api/vibe/" <> encodeText s) "{\"chips\":[\"patio\"]}"
-                crave s "tacos" `respondsWith` Lobby [Patio] False Nothing (Just "tacos")
-                postJSON ("/api/vibe/" <> encodeText s) "{\"chips\":[]}" `respondsWith` Lobby [] False Nothing (Just "tacos")
+                crave s "tacos" `respondsWith` Lobby [Patio] False Nothing (Just "tacos") Nothing
+                postJSON ("/api/vibe/" <> encodeText s) "{\"chips\":[]}" `respondsWith` Lobby [] False Nothing (Just "tacos") Nothing
             it "refuses a craving that's too long" $ do
                 s <- newSession
                 crave s (T.replicate 61 "a") `shouldRespondWith` 400
@@ -167,16 +183,16 @@ spec = do
                 (s, u) <- joined
                 _ <- crave s "ramen"
                 search u `shouldRespondWith` 200{matchBody = MatchBody (\_ body -> if "\"craving\":\"ramen\"" `S8.isInfixOf` L8.toStrict body then Nothing else Just "no craving in the response")}
-                crave s "tacos" `respondsWith` Lobby [] True Nothing (Just "ramen")
+                crave s "tacos" `respondsWith` Lobby [] True Nothing (Just "ramen") Nothing
 
         describe "where the group is eating" $ do
             let choose s place = postJSON ("/api/place/" <> encodeText s) (encode (object ["place" .= place]))
             it "is shared in the lobby and can be cleared" $ do
                 s <- newSession
-                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing Nothing
-                choose s (Just kelowna) `respondsWith` Lobby [] False (Just kelowna) Nothing
-                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False (Just kelowna) Nothing
-                choose s (Nothing :: Maybe Place) `respondsWith` Lobby [] False Nothing Nothing
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing Nothing Nothing
+                choose s (Just kelowna) `respondsWith` Lobby [] False (Just kelowna) Nothing Nothing
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False (Just kelowna) Nothing Nothing
+                choose s (Nothing :: Maybe Place) `respondsWith` Lobby [] False Nothing Nothing Nothing
             it "is searched from without anyone's location" $ do
                 (s, u) <- joined
                 _ <- choose s (Just kelowna)
@@ -184,7 +200,7 @@ spec = do
             it "locks once someone starts swiping" $ do
                 (s, u) <- joined
                 _ <- search u
-                choose s (Just kelowna) `respondsWith` Lobby [] True Nothing Nothing
+                choose s (Just kelowna) `respondsWith` Lobby [] True Nothing Nothing Nothing
             it "refuses a place off the globe or without a name" $ do
                 s <- newSession
                 postJSON ("/api/place/" <> encodeText s) "{\"place\":{\"name\":\"Nowhere\",\"latitude\":500,\"longitude\":0}}" `shouldRespondWith` 422

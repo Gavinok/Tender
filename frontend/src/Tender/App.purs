@@ -28,7 +28,7 @@ import Effect.Class (liftEffect)
 import Data.Tuple (Tuple)
 import Data.Tuple.Nested ((/\))
 import Flame (Update)
-import Tender.Api (ApiError(..), PresenceResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCraving, setPlace, setVibe)
+import Tender.Api (ApiError(..), PresenceResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe)
 import Data.Int (toNumber)
 import Tender.Vibe (Chip, Vibe)
 import Tender.Swipe (flyOut)
@@ -79,6 +79,8 @@ type Swiper =
   , vibe :: Array Chip
   -- | What the group typed it's craving
   , craving :: Maybe String
+  -- | The most a meal can cost a person, in dollars
+  , ceiling :: Maybe Int
   }
 
 -- | A match mentioned over the cards. `leaving` while it slides away.
@@ -175,13 +177,15 @@ data Message
   -- | Skip past the current match and keep swiping
   | Continue
   -- | The restaurants in the new ring after searching further while swiping
-  | Widened { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, radius :: Number, maxRadius :: Number }
-  | Loaded { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, radius :: Number, maxRadius :: Number }
+  | Widened { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, radius :: Number, maxRadius :: Number }
+  | Loaded { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, radius :: Number, maxRadius :: Number }
   | SearchFurther
   | NextPhoto
   | PreviousPhoto
   | ToggleDetails
   | ToggleChip String
+  -- | The most a meal can cost a person, or Nothing for any price
+  | SetCeiling (Maybe Int)
   -- | A chip picked from the suggestions, which stands in for typing
   | PickChip String
   -- | The vibe box was tapped into
@@ -353,7 +357,7 @@ update model = case model, _ of
             JoinSession s <$> shareLink s
     ]
   _, JoinSession session link ->
-    QR { session, link, copied: false, vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" } /\ [ pollVibe session ]
+    QR { session, link, copied: false, vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [] }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" } /\ [ pollVibe session ]
   -- Keeps checking while in the lobby so everyone sees the same chips; stops once swiping
   -- A place someone else changed is pointed out for a few seconds. Not on
   -- the first check, which only brings what the lobby already had.
@@ -372,6 +376,10 @@ update model = case model, _ of
     in
       QR lobby { vibe = lobby.vibe { chips = chosen } }
         /\ [ setVibe lobby.session chosen <#> either (const Nothing) (Just <<< VibeSaved) ]
+  -- Shared like the chips: shown at once, then saved
+  QR lobby, SetCeiling most | not lobby.vibe.locked ->
+    QR lobby { vibe = lobby.vibe { ceiling = most } }
+      /\ [ setCeiling lobby.session most <#> either (const Nothing) (Just <<< VibeSaved) ]
   -- The vibe box: tapping in shows the chips as suggestions, and picking
   -- one stands in for typing it, so what was typed goes. The craving is
   -- saved on Enter, Done or Start swiping, not on every keystroke, and
@@ -439,7 +447,7 @@ update model = case model, _ of
       -- Only reached when nobody else in the session has a location either
       noLocation problem e = LocationFailed session user problem (errorText e)
     in
-      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing } Fetching
+      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing } Fetching
         /\
           [ Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
           -- Soon after the search, so the server knows what the user was shown
@@ -484,6 +492,7 @@ update model = case model, _ of
       , othersLiked = found.othersLiked
       , vibe = found.vibe
       , craving = found.craving
+      , ceiling = found.ceiling
       , radius = found.radius
       , maxRadius = found.maxRadius
       }

@@ -6,6 +6,9 @@
 /** @typedef {import("@playwright/test").Route} Route */
 
 const OK = 200;
+// The price ceilings the backend offers, in dollars a person
+// eslint-disable-next-line no-magic-numbers -- the amounts themselves
+const CEILINGS = [20, 30, 40, 60];
 const UNAVAILABLE = 503;
 const RESTAURANTS = 5;
 const AN_HOUR = 3600;
@@ -13,8 +16,6 @@ const PHOTOS = 3;
 
 // Every chip the backend offers
 const vibe = [
-  { id: "cheap", label: "💸 Cheap eats" },
-  { id: "fancy", label: "✨ Treat yourself" },
   { id: "patio", label: "☀️ Patio" },
   { id: "date-night", label: "🕯️ Date night" },
   { id: "big-group", label: "👯 Big group" },
@@ -55,7 +56,7 @@ const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600">
 const answers = [
   ["/api/newsession", "00000000-0000-0000-0000-000000000001"],
   ["/api/addtosession", "00000000-0000-0000-0000-000000000002"],
-  ["/api/vibe", { chips: chosen.map((chip) => chip.id), choices: vibe, locked: false, place: { name: "Downtown Victoria", latitude: 48.43, longitude: -123.37 }, craving: "spicy ramen" }],
+  ["/api/vibe", { chips: chosen.map((chip) => chip.id), choices: vibe, locked: false, place: { name: "Downtown Victoria", latitude: 48.43, longitude: -123.37 }, craving: "spicy ramen", ceiling: 30, ceilings: CEILINGS }],
   ["/api/presence", {
     matches: [],
     next: AN_HOUR,
@@ -71,6 +72,7 @@ const answers = [
     othersLiked: [],
     vibe: chosen,
     craving: "spicy ramen",
+    ceiling: 30,
     radius: 5000,
     maxRadius: 50_000,
   }],

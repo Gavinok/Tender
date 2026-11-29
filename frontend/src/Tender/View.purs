@@ -39,13 +39,13 @@ reach swiper =
           else []
     )
 
--- | The session's vibe and craving, when it has either
-vibeLine :: forall a. Array Chip -> Maybe String -> Html a
-vibeLine [] Nothing = HE.text ""
-vibeLine vibe craving =
+-- | The session's price ceiling, vibe and craving, when it has any
+vibeLine :: forall a. Maybe Int -> Array Chip -> Maybe String -> Html a
+vibeLine Nothing [] Nothing = HE.text ""
+vibeLine ceiling vibe craving =
   sheetSection "Vibe"
     [ HE.ul [ HA.class' "flex flex-wrap gap-2" ]
-        (map (item <<< _.label) vibe <> foldMap (pure <<< item <<< \c -> "“" <> c <> "”") craving)
+        (foldMap (\d -> [ item ("Under $" <> show d) ]) ceiling <> map (item <<< _.label) vibe <> foldMap (pure <<< item <<< \c -> "“" <> c <> "”") craving)
     ]
   where
   item text = HE.li [ HA.class' "rounded-lg border-2 border-ink bg-white px-3 py-1 text-sm font-bold" ] [ HE.text text ]
@@ -62,7 +62,7 @@ sessionSheet swiper =
   sheet { title: "Your session", close: ToggleSession }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
         [ presenceStrip swiper.people
-        , vibeLine swiper.vibe swiper.craving
+        , vibeLine swiper.ceiling swiper.vibe swiper.craving
         , reach swiper
         , sheetSection "Invite"
             [ if swiper.copied then button Secondary (Just Check) "Link copied!" ShareInvite
@@ -112,7 +112,7 @@ view (NeedLocation { message, picker }) =
 
 view Loading = page { matches: Nothing, newSession: Nothing, session: Nothing, fill: false } [ setting ]
 
-view (QR l) = page { matches: Nothing, newSession: Just NewSession, session: Nothing, fill: true } [ lobby l { share: ShareInvite, start: StartSwiping, bigQR: ToggleQR, vibe: { toggle: ToggleChip, pick: PickChip, open: OpenVibe, close: CloseVibe, draft: DraftCraving }, picker: pickerMessages } ]
+view (QR l) = page { matches: Nothing, newSession: Just NewSession, session: Nothing, fill: true } [ lobby l { share: ShareInvite, start: StartSwiping, bigQR: ToggleQR, vibe: { toggle: ToggleChip, pick: PickChip, open: OpenVibe, close: CloseVibe, draft: DraftCraving, price: SetCeiling }, picker: pickerMessages } ]
 
 view (Active swiper screen) =
   page { matches: Just { count: length swiper.matches, open: ToggleMatches }, newSession: Nothing, session: Just (sessionButton swiper.people ToggleSession), fill: true } $
@@ -130,6 +130,7 @@ view (Active swiper screen) =
               outOfRestaurants swiper.matches
                 { startOver: NewSession
                 , waiting: waitingOn swiper.people
+                , ceiling: swiper.ceiling
                 , further:
                     if swiper.radius < swiper.maxRadius then
                       Just { label: "Search further (up to " <> km (min swiper.maxRadius (swiper.radius * 2.0)) <> ")", search: SearchFurther }

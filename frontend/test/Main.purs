@@ -52,13 +52,13 @@ bare :: String -> Restaurant
 bare id = (restaurant id) { url = Nothing, rating = Nothing, photos = [], summary = Nothing, reviews = [], confirmed = [] }
 
 swiper :: Swiper
-swiper = { session: SessionId "s", user: UserId "u", loc: Just here, radius: 5000.0, maxRadius: 50000.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing }
+swiper = { session: SessionId "s", user: UserId "u", loc: Just here, radius: 5000.0, maxRadius: 50000.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing }
 
 here :: { latitude :: Number, longitude :: Number }
 here = { latitude: 1.0, longitude: 2.0 }
 
 lobbyAt :: Lobby
-lobbyAt = { session: SessionId "s", link: "http://example.com/s", copied: false, vibe: { chips: [], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" }
+lobbyAt = { session: SessionId "s", link: "http://example.com/s", copied: false, vibe: { chips: [], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" }
 
 patio :: Chip
 patio = { id: "patio", label: "☀️ Patio" }
@@ -115,15 +115,15 @@ main = runSpecAndExitProcess [ consoleReporter ] do
         `shouldEqual` Tuple (Active swiper { radius = 0.0, maxRadius = 0.0 } Fetching) 2
 
     it "shows the first restaurant and keeps the rest" do
-      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "a", restaurant "b" ], othersLiked: [], vibe: [], craving: Nothing, radius: 5000.0, maxRadius: 50000.0 })
+      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "a", restaurant "b" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 })
         `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) 0
 
     it "starts with what others already liked" do
-      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "a", restaurant "b", restaurant "c" ], othersLiked: [ RestaurantId "c" ], vibe: [], craving: Nothing, radius: 5000.0, maxRadius: 50000.0 })
+      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "a", restaurant "b", restaurant "c" ], othersLiked: [ RestaurantId "c" ], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 })
         `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "a", restaurant "b" ], othersLiked = [ RestaurantId "c" ] } (Swiping (restaurant "c"))) 0
 
     it "says there are none when the search finds nothing" do
-      step (Active swiper Fetching) (Loaded { restaurants: [], othersLiked: [], vibe: [], craving: Nothing, radius: 5000.0, maxRadius: 50000.0 }) `shouldEqual` Tuple (Active swiper NoneLeft) 0
+      step (Active swiper Fetching) (Loaded { restaurants: [], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 }) `shouldEqual` Tuple (Active swiper NoneLeft) 0
 
     it "moves to the next restaurant without asking the server" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
@@ -328,23 +328,28 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       step (QR lobbyAt { vibeOpen = true, draft = "tac" }) (VibePolled lobbyAt.vibe { craving = Just "sushi" })
         `shouldEqual` Tuple (QR lobbyAt { vibe { craving = Just "sushi" }, vibeOpen = true, draft = "tac" }) 1
 
+    it "sets the price ceiling at once and saves it, until swiping starts" do
+      step (QR lobbyAt) (SetCeiling (Just 30)) `shouldEqual` Tuple (QR lobbyAt { vibe { ceiling = Just 30 } }) 1
+      step (QR lobbyAt { vibe { ceiling = Just 30 } }) (SetCeiling Nothing) `shouldEqual` Tuple (QR lobbyAt) 1
+      step (QR lobbyAt { vibe { locked = true } }) (SetCeiling (Just 30)) `shouldEqual` Tuple (QR lobbyAt { vibe { locked = true } }) 0
+
     it "toggles a vibe chip and saves it" do
-      step (QR lobbyAt) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing } }) 1
-      step (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing } }) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt) 1
+      step (QR lobbyAt) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }) 1
+      step (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt) 1
 
     it "doesn't change chips once swiping has started" do
-      let locked = lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: true, place: Nothing, craving: Nothing } }
+      let locked = lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: true, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }
       step (QR locked) (ToggleChip "drinks") `shouldEqual` Tuple (QR locked) 0
 
     it "shows the vibe others picked and checks again later" do
-      step (QR lobbyAt) (VibePolled { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing })
-        `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing } }) 1
+      step (QR lobbyAt) (VibePolled { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] })
+        `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }) 1
 
     it "stops checking the vibe once swiping" do
       step (Active swiper Fetching) PollVibe `shouldEqual` Tuple (Active swiper Fetching) 0
 
     it "keeps the session's vibe for the swiping screen" do
-      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "a" ], othersLiked: [], vibe: [ patio ], craving: Nothing, radius: 5000.0, maxRadius: 50000.0 })
+      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "a" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 })
         `shouldEqual` Tuple (Active swiper { vibe = [ patio ] } (Swiping (restaurant "a"))) 0
 
     it "searches further from the out of restaurants screen" do
@@ -355,14 +360,14 @@ main = runSpecAndExitProcess [ consoleReporter ] do
         `shouldEqual` Tuple (Active swiper { widening = true } (Swiping (restaurant "a"))) 1
 
     it "adds the new ring after the cards still to come" do
-      step (Active swiper { widening = true, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, radius: 10000.0, maxRadius: 50000.0 })
+      step (Active swiper { widening = true, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0 })
         `shouldEqual` Tuple (Active swiper { radius = 10000.0, upcoming = [ restaurant "b", restaurant "z" ] } (Swiping (restaurant "a"))) 0
 
     it "doesn't search further than the furthest Google goes" do
       step (Active swiper { radius = 50000.0 } NoneLeft) SearchFurther `shouldEqual` Tuple (Active swiper { radius = 50000.0 } NoneLeft) 0
 
     it "keeps the wider radius it was given" do
-      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, radius: 10000.0, maxRadius: 50000.0 })
+      step (Active swiper Fetching) (Loaded { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0 })
         `shouldEqual` Tuple (Active swiper { radius = 10000.0 } (Swiping (restaurant "z"))) 0
 
     it "opens and closes the list of matches" do
@@ -500,6 +505,16 @@ main = runSpecAndExitProcess [ consoleReporter ] do
     it "locks the vibe box once someone starts swiping" do
       renders (QR lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "Locked in"
       rendersNot (QR lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "aria-label=\"Suggestions\""
+    it "puts the price first in the vibe box, with the phone's own picker" do
+      renders (QR lobbyAt) ">Any price<"
+      renders (QR lobbyAt { vibe { ceiling = Just 30 } }) ">Under $30<"
+      renders (QR lobbyAt) "aria-label=\"Price per person\""
+      renders (QR lobbyAt) ">Under $60 a person<"
+      renders (QR lobbyAt { vibe { ceiling = Just 30 } }) "bg-brand-500 text-white\">Under $30"
+    it "shows the price ceiling with the vibe while swiping, and why nothing's left" do
+      renders (Active swiper { showSession = true, ceiling = Just 30 } (Swiping (restaurant "a"))) ">Under $30<"
+      renders (Active swiper { ceiling = Just 30 } NoneLeft) "Only places under $30 a person"
+      rendersNot (Active swiper NoneLeft) "Only places under"
     it "shows the QR code full screen when tapped" do
       renders (QR lobbyAt { bigQR = true }) "Tap to close"
     it "shows the restaurant while swiping" do

@@ -8,6 +8,7 @@ module Tender.Api
   , setVibe
   , setPlace
   , setCraving
+  , setCeiling
   , findPlaces
   , joinSession
   -- * The JSON sent and received, shared with the contract tests
@@ -16,6 +17,7 @@ module Tender.Api
   , PresenceRequest
   , VibeRequest
   , PlaceRequest
+  , CeilingRequest
   , RestaurantsResponse
   , DecisionResponse
   , PresenceResponse
@@ -56,6 +58,8 @@ type PlaceRequest = { place :: Maybe Place }
 
 type CravingRequest = { craving :: String }
 
+type CeilingRequest = { ceiling :: Maybe Int }
+
 -- | Bodies the backend sends, beyond the shared types (Vibe, Found, ids).
 -- | The contract tests decode the backend's pinned examples as these.
 type RestaurantsResponse =
@@ -63,6 +67,7 @@ type RestaurantsResponse =
   , othersLiked :: Array RestaurantId
   , vibe :: Array Chip
   , craving :: Maybe String
+  , ceiling :: Maybe Int
   , radius :: Number
   , maxRadius :: Number
   }
@@ -131,6 +136,11 @@ setPlace (SessionId s) place = post ("place/" <> s) ({ place } :: PlaceRequest)
 -- | has started swiping.
 setCraving :: SessionId -> String -> Aff (Either ApiError Vibe)
 setCraving (SessionId s) craving = post ("craving/" <> s) ({ craving } :: CravingRequest)
+
+-- | Set the most a meal can cost a person, or Nothing for any price.
+-- | Ignored once someone has started swiping.
+setCeiling :: SessionId -> Maybe Int -> Aff (Either ApiError Vibe)
+setCeiling (SessionId s) ceiling = post ("ceiling/" <> s) ({ ceiling } :: CeilingRequest)
 
 -- | Places matching what the user typed, e.g. a neighbourhood or address
 findPlaces :: String -> Aff (Either ApiError (Array Found))

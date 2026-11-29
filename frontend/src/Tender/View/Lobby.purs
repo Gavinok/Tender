@@ -4,7 +4,8 @@ import Prelude
 
 import Data.Monoid (guard)
 
-import Data.Maybe (Maybe(..), isJust)
+import Data.Int (fromString)
+import Data.Maybe (Maybe(..), isJust, isNothing, maybe)
 import Data.String (Pattern(..), contains, toLower, trim)
 import Flame (Html)
 import Flame.Html.Attribute as HA
@@ -24,7 +25,7 @@ import Tender.View.Sheet (sheet)
 lobby
   :: forall a
    . Lobby
-  -> { share :: a, start :: a, bigQR :: a, vibe :: { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a }, picker :: { open :: a, clear :: a, query :: String -> a, find :: a, choose :: Found -> a, close :: a } }
+  -> { share :: a, start :: a, bigQR :: a, vibe :: { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }, picker :: { open :: a, clear :: a, query :: String -> a, find :: a, choose :: Found -> a, close :: a } }
   -> Html a
 lobby l@{ link, copied, vibe, picker, bigQR, placeChanged } on =
   HE.div [ HA.class' "flex min-h-0 flex-1 flex-col items-center gap-3 text-center" ]
@@ -95,7 +96,7 @@ bigCode link close =
 vibeBox
   :: forall a
    . Lobby
-  -> { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a }
+  -> { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }
   -> Html a
 vibeBox { vibe, vibeOpen, draft } on =
   HE.section [ HA.class' "-mx-4 flex w-[calc(100%+2rem)] flex-col gap-1 mouse:mx-0 mouse:w-full", HA.createAttribute "aria-label" "Vibe" ]
@@ -111,7 +112,7 @@ vibeBox { vibe, vibeOpen, draft } on =
             , HA.class' $ "flex min-h-[2.75rem] cursor-text items-center gap-1.5 rounded-xl border-2 border-ink bg-white px-2 py-1.5 text-left shadow-pop focus-within:ring-4 focus-within:ring-star "
                 <> if vibeOpen then "flex-wrap" else "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden tall:flex-wrap tall:overflow-visible"
             ]
-            ([ cravingToken ] <> map token chosen <> [ input ])
+            ([ priceToken, cravingToken ] <> map token chosen <> [ input ])
         ]
     , if vibe.locked then HE.p [ HA.class' "px-4 text-sm text-ink/70 mouse:px-0" ] [ HE.text "Locked in: someone has started swiping." ]
       else HE.text ""
@@ -142,6 +143,31 @@ vibeBox { vibe, vibeOpen, draft } on =
       , HA.createAttribute "aria-label" ("Remove " <> c.label)
       ]
       ([ HE.text c.label ] <> if vibe.locked then [] else [ icon Close "h-3.5 w-3.5" ])
+  -- The most a meal can cost a person, first so a full box never hides it.
+  -- What shows is our token; over it lies the phone's own picker, a
+  -- <select> made invisible, which takes the tap (44px, more than the
+  -- token), opens the familiar wheel or list, and reads out as "Price per
+  -- person". Filled when set, like a picked chip; an outline for any price.
+  priceToken =
+    HE.span
+      [ HA.key "price"
+      , HA.class' $ "relative flex h-8 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border-2 border-ink pl-2 pr-1.5 text-sm font-bold focus-within:ring-4 focus-within:ring-star "
+          <> if isJust vibe.ceiling then "bg-brand-500 text-white" else "bg-white text-ink"
+      ]
+      ( [ HE.text (maybe "Any price" (\d -> "Under $" <> show d) vibe.ceiling) ]
+          <> guard (not vibe.locked) [ icon ChevronDown "h-3.5 w-3.5" ]
+          <>
+            [ HE.select
+                [ HA.class' "absolute inset-x-0 -inset-y-2 w-full cursor-pointer opacity-0 disabled:cursor-default"
+                , HA.onInput (on.price <<< fromString)
+                , HA.disabled vibe.locked
+                , HA.createAttribute "aria-label" "Price per person"
+                ]
+                ( [ HE.option [ HA.value "", HA.selected (isNothing vibe.ceiling) ] [ HE.text "Any price" ] ]
+                    <> map (\d -> HE.option [ HA.value (show d), HA.selected (vibe.ceiling == Just d) ] [ HE.text ("Under $" <> show d <> " a person") ]) vibe.ceilings
+                )
+            ]
+      )
   -- While closed, the craving leads, quoted, so a full box doesn't hide it.
   -- Everything in the box is keyed, so adding or removing a chip doesn't
   -- rebuild the input and lose what's being typed or its focus.
