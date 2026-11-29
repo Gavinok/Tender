@@ -1,9 +1,11 @@
 name: Remove preview
 
-# When a branch is deleted, its preview loses its URL. The revision stays,
-# idle and free, until Cloud Run's own cleanup; its image expires after 14
-# days (deploy/cleanup-policy.json).
+# When a PR is closed or its branch is deleted, its preview loses its URL. The
+# revision stays, idle and free, until Cloud Run's own cleanup; its image
+# expires after 14 days (deploy/cleanup-policy.json).
 on:
+  pull_request:
+    types: [closed]
   delete:
 
 permissions:
@@ -12,7 +14,9 @@ permissions:
 
 jobs:
   remove:
-    if: github.event.ref_type == 'branch'
+    if: >-
+      github.event_name == 'delete' && github.event.ref_type == 'branch'
+      || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     env:
       PROJECT: ${{ vars.GCP_PROJECT }}
@@ -25,5 +29,5 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
       - name: Remove the branch's preview URL
         env:
-          BRANCH: ${{ github.event.ref }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.event.ref }}
         run: make remove-preview PREVIEW="$(scripts/preview-tag "$BRANCH")" || echo "No preview for $BRANCH"
