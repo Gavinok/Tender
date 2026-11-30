@@ -375,6 +375,15 @@ errorText = case _ of
 orFail :: ∀ a. (a -> Message) -> Either ApiError a -> Message
 orFail = either failed
 
+-- | Fly the card in front off to its side and send the decision on it
+swipeCard :: Swiper -> Restaurant -> Boolean -> Updated
+swipeCard swiper r liked =
+  Active swiper { waiting = true } (Swiping r) /\
+    [ do
+        liftEffect $ flyOut (if liked then Swipe.Right else Swipe.Left)
+        decide swiper.user r.id liked <#> Just <<< either (swipeFailed { id: r.id, liked }) \d -> Decided { id: r.id, liked, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
+    ]
+
 -- | Show the next restaurant, or say there are none left
 advance :: Swiper -> Updated
 advance swiper = case uncons swiper.upcoming of
@@ -597,16 +606,8 @@ update model = case model, _ of
   Active swiper NoneLeft, SearchFurther | swiper.radius < swiper.maxRadius ->
     Active swiper Fetching /\ [ Just <<< orFail Loaded <$> getRestaurants swiper.user swiper.loc (Just swiper.radius) ]
 
-  Active swiper (Swiping r), Like -> Active swiper { waiting = true } (Swiping r) /\
-    [ do
-        liftEffect $ flyOut Swipe.Right
-        decide swiper.user r.id true <#> Just <<< either (swipeFailed { id: r.id, liked: true }) \d -> Decided { id: r.id, liked: true, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
-    ]
-  Active swiper (Swiping r), Dislike -> Active swiper { waiting = true } (Swiping r) /\
-    [ do
-        liftEffect $ flyOut Swipe.Left
-        decide swiper.user r.id false <#> Just <<< either (swipeFailed { id: r.id, liked: false }) \d -> Decided { id: r.id, liked: false, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
-    ]
+  Active swiper (Swiping r), Like -> swipeCard swiper r true
+  Active swiper (Swiping r), Dislike -> swipeCard swiper r false
   -- Ignored if it's late and the card has already gone, so a doubled response can't skip one
   Active swiper (Swiping r), Decided d | r.id == d.id ->
     let
