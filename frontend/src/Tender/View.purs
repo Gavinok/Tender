@@ -16,7 +16,7 @@ import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
 import Tender.View.PlacePicker (PickerMessages, placePicker)
 import Tender.View.Presence (sessionButton, waitingOn)
-import Tender.View.Lobby (lobby)
+import Tender.View.Lobby (LobbyMessages, lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
 import Tender.View.Notice (broughtBack, notice)
 import Tender.View.Session (searchFurther, sessionSheet)
@@ -39,20 +39,36 @@ pickerMessages = { open: OpenPicker, clear: ClearPlace, query: PlaceQuery, find:
 
 -- | `view` updates the app markup whenever the model is updated
 view :: Model -> Html Message
-view (ServerError e) = page { matches: Nothing, newSession: Just NewSession, session: Nothing, fill: false } [ problem e Retry ]
+view = case _ of
+  Loading -> page { matches: Nothing, newSession: Nothing, session: Nothing, fill: false } [ setting ]
+  ServerError e -> outside false [ problem e Retry ]
+  NeedLocation { message, picker } ->
+    outside false
+      [ case picker of
+          Just p -> HE.div [ HA.class' "flex flex-1 flex-col justify-center" ] [ placePicker p pickerMessages ]
+          Nothing -> needLocation message { retry: RetryLocation, choose: OpenPicker }
+      ]
+  InLobby l -> outside true [ lobby l lobbyMessages ]
+  Active swiper screen -> inSession swiper screen
 
-view (NeedLocation { message, picker }) =
-  page { matches: Nothing, newSession: Just NewSession, session: Nothing, fill: false }
-    [ case picker of
-        Just p -> HE.div [ HA.class' "flex flex-1 flex-col justify-center" ] [ placePicker p pickerMessages ]
-        Nothing -> needLocation message { retry: RetryLocation, choose: OpenPicker }
-    ]
+-- | A page outside a session: the header has only the New button.
+-- | `fill` lets the content take the whole screen.
+outside :: Boolean -> Array (Html Message) -> Html Message
+outside fill = page { matches: Nothing, newSession: Just NewSession, session: Nothing, fill }
 
-view Loading = page { matches: Nothing, newSession: Nothing, session: Nothing, fill: false } [ setting ]
+lobbyMessages :: LobbyMessages Message
+lobbyMessages =
+  { share: ShareInvite
+  , start: StartSwiping
+  , bigQR: ToggleQR
+  , vibe: { toggle: ToggleChip, pick: PickChip, open: OpenVibe, close: CloseVibe, draft: DraftCraving, price: SetCeiling }
+  , picker: pickerMessages
+  }
 
-view (InLobby l) = page { matches: Nothing, newSession: Just NewSession, session: Nothing, fill: true } [ lobby l { share: ShareInvite, start: StartSwiping, bigQR: ToggleQR, vibe: { toggle: ToggleChip, pick: PickChip, open: OpenVibe, close: CloseVibe, draft: DraftCraving, price: SetCeiling }, picker: pickerMessages } ]
-
-view (Active swiper screen) =
+-- | In a session: the matches and who's here in the header, the notices,
+-- | what's in front, then a toast and a sheet over it
+inSession :: Swiper -> Screen -> Html Message
+inSession swiper screen =
   page { matches: Just { count: length swiper.matches, open: ToggleMatches }, newSession: Nothing, session: Just (sessionButton swiper.people ToggleSession), fill: true } $
     [ announcement
         ( case screen of
@@ -61,36 +77,42 @@ view (Active swiper screen) =
         )
     , notice swiper
     , broughtBack swiper
+    , inFront swiper screen
     ]
-      <>
-        [ case screen of
-            Fetching -> cardSkeleton
-            NoneLeft ->
-              outOfRestaurants swiper.matches
-                { startOver: NewSession
-                , waiting: waitingOn swiper.people
-                , ceiling: swiper.ceiling
-                , undo: undoIn swiper screen
-                , further:
-                    if swiper.radius < swiper.maxRadius then
-                      Just { label: searchFurther swiper, search: SearchFurther }
-                    else Nothing
-                }
-            Swiping r ->
-              HE.div [ HA.class' "flex max-h-[52rem] min-h-0 flex-1 flex-col gap-4" ]
-                -- The card is keyed so each restaurant gets a fresh element. Flame
-                -- needs keyed elements kept apart from unkeyed siblings.
-                [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.vibe, photo: swiper.photo, toggleDetails: ToggleDetails, returned: _.liked <$> swiper.returned } r ]
-                , actionBar { nope: Dislike, like: Like, undo: undoIn swiper screen, undoLabel: undoLabel swiper }
-                -- Start loading the next photo so it's there when this card goes
-                , HE.div [ HA.class' "hidden" ]
-                    (map (\url -> HE.img [ HA.src url, HA.alt "" ]) (foldMap pure (head swiper.upcoming >>= (_.photos >>> head) >>= photoUrl)))
-                ]
-            Matched r -> celebration r Continue
-        ]
       <> foldMap (\t -> [ HE.div_ [ toast t { open: ToggleMatches, dismiss: HideToast t.match.id } ] ]) swiper.toast
-      <> case swiper.sheet, screen of
-        Just MatchesSheet, _ -> [ matchesSheet swiper.matches ToggleMatches ]
-        Just SessionSheet, _ -> [ sessionSheet swiper ]
-        Just DetailsSheet, Swiping r -> [ detailsSheet swiper.vibe ToggleDetails r ]
-        _, _ -> []
+      <> foldMap (pure <<< openSheet swiper screen) swiper.sheet
+
+-- | The card and the buttons, the match, or what to do when there are none left
+inFront :: Swiper -> Screen -> Html Message
+inFront swiper screen = case screen of
+  Fetching -> cardSkeleton
+  NoneLeft ->
+    outOfRestaurants swiper.matches
+      { startOver: NewSession
+      , waiting: waitingOn swiper.people
+      , ceiling: swiper.ceiling
+      , undo: undoIn swiper screen
+      , further:
+          if swiper.radius < swiper.maxRadius then
+            Just { label: searchFurther swiper, search: SearchFurther }
+          else Nothing
+      }
+  Swiping r ->
+    HE.div [ HA.class' "flex max-h-[52rem] min-h-0 flex-1 flex-col gap-4" ]
+      -- The card is keyed so each restaurant gets a fresh element. Flame
+      -- needs keyed elements kept apart from unkeyed siblings.
+      [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.vibe, photo: swiper.photo, toggleDetails: ToggleDetails, returned: _.liked <$> swiper.returned } r ]
+      , actionBar { nope: Dislike, like: Like, undo: undoIn swiper screen, undoLabel: undoLabel swiper }
+      -- Start loading the next photo so it's there when this card goes
+      , HE.div [ HA.class' "hidden" ]
+          (map (\url -> HE.img [ HA.src url, HA.alt "" ]) (foldMap pure (head swiper.upcoming >>= (_.photos >>> head) >>= photoUrl)))
+      ]
+  Matched r -> celebration r Continue
+
+-- | The sheet that's open. The details belong to the card in front.
+openSheet :: Swiper -> Screen -> Sheet -> Html Message
+openSheet swiper screen = case _, screen of
+  MatchesSheet, _ -> matchesSheet swiper.matches ToggleMatches
+  SessionSheet, _ -> sessionSheet swiper
+  DetailsSheet, Swiping r -> detailsSheet swiper.vibe ToggleDetails r
+  DetailsSheet, _ -> HE.text ""
