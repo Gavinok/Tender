@@ -1,6 +1,7 @@
 -- | Restaurants from Yelp's business search
 module Yelp (YelpKey (..), yelp, searchYelp, parseYelp) where
 
+import Control.Monad (filterM)
 import Data.Aeson (Value, withObject, (.!=), (.:), (.:?))
 import Data.Aeson.Types qualified as AT
 import Data.ByteString qualified as BS
@@ -37,8 +38,10 @@ searchYelp (YelpKey key) (Loc lat lon) radius =
 
 parseYelp :: Value -> AT.Parser [Restaurant]
 parseYelp = withObject "BusinessSearchResponse" $ \o ->
-    o .:? "businesses" .!= [] >>= traverse business
+    o .:? "businesses" .!= [] >>= filterM open >>= traverse business
   where
+    -- Yelp still lists businesses that have closed for good
+    open = withObject "Business" $ \b -> not <$> b .:? "is_closed" .!= False
     business = withObject "Business" $ \b -> do
         categories <- b .:? "categories" .!= []
         coords <- b .: "coordinates"
