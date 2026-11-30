@@ -1,0 +1,293 @@
+-- | What the app knows: the model, the state of each screen, and small pure
+-- | functions on them. `Tender.App` changes it in response to messages.
+module Tender.Model
+  ( Model(..)
+  , Screen(..)
+  , Sheet(..)
+  , Lobby
+  , Picker
+  , Swiper
+  , Swipe
+  , Toast
+  , Decision
+  , newLobby
+  , newSwiper
+  , newPicker
+  , canUndo
+  , remember
+  , markMatched
+  , newMatches
+  , likedFirst
+  , sheetOpen
+  , toggle
+  , withoutDetails
+  , tidy
+  , unsaved
+  , pickerOf
+  , withPicker
+  , toPlace
+  , locOf
+  ) where
+
+import Prelude
+
+import Data.Array (cons, elem, filter, head, null, take, uncons)
+import Data.Generic.Rep (class Generic)
+import Data.Maybe (Maybe(..), isJust, maybe)
+import Data.Show.Generic (genericShow)
+import Data.String (trim)
+import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, SessionId, Url, UserId)
+import Tender.Vibe (Chip, Vibe)
+
+-- | What we know once the user has joined a session
+type Swiper =
+  { session :: SessionId
+  , user :: UserId
+  -- | Nothing when the browser couldn't find the user, who then gets the
+  -- | session's location
+  , loc :: Maybe Loc
+  -- | How far the session searches, in metres, and how far it can go
+  , radius :: Number
+  , maxRadius :: Number
+  -- | Whether a wider search is already on its way
+  , widening :: Boolean
+  -- | Restaurants still to show, fetched once when swiping starts
+  , upcoming :: Array Restaurant
+  -- | Which of the current card's photos is showing
+  , photo :: Int
+  -- | Restaurants someone else in the session liked, shown first and badged
+  , othersLiked :: Array RestaurantId
+  -- | Restaurants this person liked, newest first, to show when one becomes a match
+  , liked :: Array Restaurant
+  , matches :: Array Restaurant
+  -- | Everyone in the session, as of the last heartbeat
+  , people :: Array Person
+  -- | Seconds until the next heartbeat, as the backend last said
+  , heartbeatIn :: Int
+  -- | The sheet over the cards, if one is open
+  , sheet :: Maybe Sheet
+  -- | Show that the invite link was just copied
+  , copied :: Boolean
+  -- | Whether they closed the warning that their location wasn't found
+  , warningDismissed :: Boolean
+  -- | A match after the first, mentioned over the cards until the next swipe
+  , toast :: Maybe Toast
+  -- | Swipes the server hasn't heard yet, oldest first, sent again in the background
+  , unsent :: Array Decision
+  -- | The session's vibe chips
+  , vibe :: Array Chip
+  -- | What the group typed it's craving
+  , craving :: Maybe String
+  -- | The most a meal can cost a person, in dollars
+  , ceiling :: Maybe Int
+  -- | The last few swipes, newest first, to take back
+  , history :: Array Swipe
+  -- | A swipe or an undo is on its way to the server, so undo waits: it
+  -- | could otherwise overtake the swipe it takes back
+  , waiting :: Boolean
+  -- | The swipe just taken back, whose card flies back in from its side
+  , returned :: Maybe Swipe
+  }
+
+-- | The sheets that slide up over the cards, one at a time
+data Sheet
+  -- | The list of matches
+  = MatchesSheet
+  -- | Who's here, the vibe and the invite
+  | SessionSheet
+  -- | Everything about the card in front
+  | DetailsSheet
+
+derive instance Eq Sheet
+derive instance Generic Sheet _
+instance Show Sheet where
+  show = genericShow
+
+-- | Open the sheet, or close it if it's the one open
+toggle :: Sheet -> Maybe Sheet -> Maybe Sheet
+toggle sheet open = if open == Just sheet then Nothing else Just sheet
+
+-- | The details belong to the card in front, so they close when it changes
+withoutDetails :: Maybe Sheet -> Maybe Sheet
+withoutDetails open = if open == Just DetailsSheet then Nothing else open
+
+-- | A swipe that can be taken back, unless it made a match
+type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
+
+-- | How many swipes can be taken back in a row
+undoDepth :: Int
+undoDepth = 5
+
+-- | A match mentioned over the cards. `leaving` while it slides away.
+type Toast = { match :: Restaurant, leaving :: Boolean }
+
+-- | A swipe
+type Decision = { id :: RestaurantId, liked :: Boolean }
+
+-- | What a user who has joined a session is looking at
+data Screen
+  = Fetching
+  | Swiping Restaurant
+  | Matched Restaurant
+  | NoneLeft
+
+derive instance Eq Screen
+derive instance Generic Screen _
+instance Show Screen where
+  show = genericShow
+
+type Lobby =
+  { session :: SessionId
+  , link :: Url
+  -- | Show that the link was just copied
+  , copied :: Boolean
+  , vibe :: Vibe
+  -- | Open while someone is choosing where the group is eating
+  , picker :: Maybe Picker
+  -- | Whether the QR code is shown full screen, for scanning across a table
+  , bigQR :: Boolean
+  -- | Someone else just changed where the group is eating, so it's pointed out
+  , placeChanged :: Boolean
+  -- | Whether the vibe box is open, showing the chips as suggestions
+  , vibeOpen :: Boolean
+  -- | The craving as it's being typed, saved on Enter, Done or leaving the box
+  , draft :: String
+  }
+
+-- | Looking up where the group is eating. `results` is Nothing until the
+-- | first lookup comes back.
+type Picker =
+  { query :: String
+  , results :: Maybe (Array Found)
+  , searching :: Boolean
+  , problem :: Maybe ErrorMessage
+  }
+
+-- | The model represents the state of the app
+data Model
+  = Loading
+  -- | Waiting to start, with the link others can use to join
+  | InLobby Lobby
+  | Active Swiper Screen
+  | ServerError ErrorMessage
+  -- | Joined, but there's no location to search from: the user's couldn't be
+  -- | found and nobody else in the session has one yet
+  | NeedLocation { session :: SessionId, user :: UserId, message :: ErrorMessage, picker :: Maybe Picker }
+
+derive instance Eq Model
+derive instance Generic Model _
+instance Show Model where
+  show = genericShow
+
+-- | Whether the newest swipe can be taken back now: nothing is on its way to
+-- | the server or waiting to be sent, it didn't make a match, and a card or
+-- | the out-of-restaurants screen is showing
+canUndo :: Swiper -> Screen -> Boolean
+canUndo swiper screen = not swiper.waiting && null swiper.unsent && maybe false (not <<< _.matched) (head swiper.history) && showing
+  where
+  showing = case screen of
+    Swiping _ -> true
+    NoneLeft -> true
+    _ -> false
+
+-- | Add a swipe to the ones that can be taken back, keeping the last few
+remember :: Swipe -> Array Swipe -> Array Swipe
+remember swipe history = take undoDepth (cons swipe history)
+
+-- | The newest swipe made a match after all
+markMatched :: Array Swipe -> Array Swipe
+markMatched history = case uncons history of
+  Just { head: newest, tail } -> cons newest { matched = true } tail
+  Nothing -> history
+
+-- | A typed craving, or Nothing for blank
+tidy :: String -> Maybe String
+tidy typed = if trim typed == "" then Nothing else Just (trim typed)
+
+-- | Whether the vibe box has a craving typed that isn't saved yet
+unsaved :: Lobby -> Boolean
+unsaved lobby = lobby.vibeOpen && tidy lobby.draft /= lobby.vibe.craving
+
+-- | Whether a sheet is covering the cards
+sheetOpen :: Swiper -> Boolean
+sheetOpen swiper = isJust swiper.sheet
+
+newPicker :: Picker
+newPicker = { query: "", results: Nothing, searching: false, problem: Nothing }
+
+pickerOf :: Model -> Maybe Picker
+pickerOf = case _ of
+  InLobby lobby -> lobby.picker
+  NeedLocation n -> n.picker
+  _ -> Nothing
+
+-- | Change the open picker, wherever it is
+withPicker :: Model -> (Maybe Picker -> Maybe Picker) -> Model
+withPicker model f = case model of
+  InLobby lobby -> InLobby lobby { picker = f lobby.picker }
+  NeedLocation n -> NeedLocation n { picker = f n.picker }
+  _ -> model
+
+toPlace :: Found -> Place
+toPlace f = { name: f.name, latitude: f.latitude, longitude: f.longitude }
+
+locOf :: Place -> Loc
+locOf p = { latitude: p.latitude, longitude: p.longitude }
+
+-- | Restaurants the user liked that are in the matches and weren't before,
+-- | newest first, with them added to the user's matches
+newMatches :: Array RestaurantId -> Swiper -> { new :: Array Restaurant, swiper :: Swiper }
+newMatches ids swiper =
+  let
+    new = filter (\l -> elem l.id ids && not (elem l.id (_.id <$> swiper.matches))) swiper.liked
+  in
+    { new, swiper: swiper { matches = new <> swiper.matches } }
+
+-- | Restaurants someone else liked first, otherwise keeping the order
+likedFirst :: Array RestaurantId -> Array Restaurant -> Array Restaurant
+likedFirst ids rs = filter liked rs <> filter (not <<< liked) rs
+  where
+  liked r = elem r.id ids
+
+-- | The lobby as it opens, before the first check brings the session's vibe
+newLobby :: SessionId -> Url -> Lobby
+newLobby session link =
+  { session
+  , link
+  , copied: false
+  , vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [] }
+  , picker: Nothing
+  , bigQR: false
+  , placeChanged: false
+  , vibeOpen: false
+  , draft: ""
+  }
+
+-- | Just joined, before the first search says what there is to swipe on
+newSwiper :: SessionId -> UserId -> Maybe Loc -> Swiper
+newSwiper session user loc =
+  { session
+  , user
+  , loc
+  , radius: 0.0
+  , maxRadius: 0.0
+  , widening: false
+  , upcoming: []
+  , photo: 0
+  , othersLiked: []
+  , liked: []
+  , matches: []
+  , people: []
+  , heartbeatIn: 10
+  , sheet: Nothing
+  , copied: false
+  , toast: Nothing
+  , unsent: []
+  , warningDismissed: false
+  , vibe: []
+  , craving: Nothing
+  , ceiling: Nothing
+  , history: []
+  , waiting: false
+  , returned: Nothing
+  }

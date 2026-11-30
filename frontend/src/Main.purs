@@ -6,7 +6,8 @@ import Effect (Effect)
 import Flame as F
 import Flame.Subscription.Document as FSD
 import Flame.Subscription.Window as FSW
-import Tender.App (Message(..), init, update)
+import Tender.App (init, update)
+import Tender.Message (Message(..))
 import Tender.Browser (keyOf)
 import Tender.Dialog (watch)
 import Tender.Swipe (listen, onSwipe)

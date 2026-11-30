@@ -11,7 +11,7 @@ import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Data.Array (elem, filter, null)
-import Tender.App (Lobby)
+import Tender.Model (Lobby)
 import Tender.QR (qrDataUrl)
 import Tender.View.Button (Variant(..), button)
 import Tender.View.Icon (Icon(..), icon)

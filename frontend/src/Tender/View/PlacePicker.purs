@@ -9,7 +9,7 @@ import Data.Maybe (Maybe(..), isJust, maybe)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.App (Picker)
+import Tender.Model (Picker)
 import Tender.Types (Found, Place)
 
 placePicker

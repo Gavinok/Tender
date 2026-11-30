@@ -10,7 +10,8 @@ import Data.Maybe (Maybe(..), isNothing)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.App (Message(..), Model(..), Screen(..), Sheet(..), Swiper, canUndo)
+import Tender.Message (Message(..))
+import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo)
 import Tender.Types (Found, photoUrl)
 import Tender.Vibe (Chip)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
