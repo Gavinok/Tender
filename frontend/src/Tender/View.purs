@@ -55,23 +55,23 @@ sheetSection title body =
   HE.section [ HA.class' "flex flex-col gap-2 border-t-2 border-ink/10 pt-4" ]
     ([ HE.h3 [ HA.class' "font-display text-lg" ] [ HE.text title ] ] <> body)
 
--- | Who's here, the vibe, how far the search goes, and a way to invite more
--- | people or leave for a new session
+-- | Ways to invite more people, who's here, the vibe, how far the search
+-- | goes, and a way to leave for a new session
 sessionSheet :: Swiper -> Html Message
 sessionSheet swiper =
   sheet { title: "Your session", close: ToggleSession }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
-        [ presenceStrip swiper.people
+        -- Inviting first, as bringing in more people is what the sheet is
+        -- mostly opened for, and so a big group's list can't push it off
+        -- screen: the code for someone at the table, the link for anyone else
+        [ HE.div [ HA.class' "flex flex-col gap-3" ]
+            [ button Secondary (Just QrCode) "Show QR code" ToggleQR
+            , if swiper.copied then button Secondary (Just Check) "Link copied!" ShareInvite
+              else button Secondary (Just Share) "Share invite" ShareInvite
+            ]
+        , HE.div [ HA.class' "border-t-2 border-ink/10 pt-4" ] [ presenceStrip swiper.people ]
         , vibeLine swiper.ceiling swiper.vibe swiper.craving
         , reach swiper
-        -- The code for someone at the table, the link for anyone else
-        , sheetSection "Invite"
-            [ HE.div [ HA.class' "flex flex-col gap-3" ]
-                [ button Secondary (Just QrCode) "Show QR code" ToggleQR
-                , if swiper.copied then button Secondary (Just Check) "Link copied!" ShareInvite
-                  else button Secondary (Just Share) "Share invite" ShareInvite
-                ]
-            ]
         , HE.div [ HA.class' "border-t-2 border-ink/10 pt-4" ]
             [ button Secondary (Just Plus) "Start a new session" NewSession ]
         ]

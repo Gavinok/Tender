@@ -96,6 +96,19 @@ for (const phone of PHONES) {
       await noSideways(page);
     });
 
+    test("the session sheet's invite fits, with a big group", async ({ page }) => {
+      // Routes added later are tried first
+      const people = Array.from({ length: 12 }, (_, index) => ({ you: index === 0, status: "swiping", swiped: index, left: 20 - index }));
+      await page.route("**/api/presence", (route) => route.fulfill({ json: { matches: [], next: 3600, people } }));
+      await page.getByRole("button", { name: "Start swiping" }).click();
+      await page.getByRole("button", { name: "Session: 12 here" }).click();
+      await page.getByRole("dialog", { name: "Your session" }).waitFor();
+      await page.waitForTimeout(ANIMATIONS);
+      await fitsAndTaps(page.getByRole("button", { name: "Show QR code" }));
+      await fitsAndTaps(page.getByRole("button", { name: "Share invite" }));
+      await noSideways(page);
+    });
+
     test("the match screen fits, heading and all", async ({ page }) => {
       // The first like is a match
       await page.route("**/api/decision", async (route) => {
