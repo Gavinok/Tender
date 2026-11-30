@@ -189,6 +189,10 @@ main = hspec $ do
                 parseYelp
                 "{\"businesses\": [{\"id\": \"y1\", \"name\": \"Jam Cafe\", \"url\": \"https://www.yelp.com/biz/jam\", \"image_url\": \"\", \"rating\": 4.5, \"price\": \"$$\", \"categories\": [{\"alias\": \"breakfast\", \"title\": \"Breakfast & Brunch\"}], \"coordinates\": {\"latitude\": 48.42, \"longitude\": -123.36}}]}"
                 `shouldBe` Right [Restaurant Yelp "y1" "Jam Cafe" (Just "https://www.yelp.com/biz/jam") (Just 4.5) (Just Moderate) Nothing (Just "Breakfast & Brunch") [] [] Nothing [] [] (Loc 48.42 (-123.36)) Nothing Nothing Nothing Nothing []]
+        it "keeps up to two more categories" $ do
+            let cat t = "{\"title\": \"" <> t <> "\"}"
+                body = "{\"businesses\": [{\"id\": \"y\", \"name\": \"N\", \"coordinates\": {\"latitude\": 1, \"longitude\": 2}, \"categories\": [" <> L8.intercalate "," (map cat ["A", "B", "C", "D"]) <> "]}]}"
+            map moreCategories <$> parseWith parseYelp body `shouldBe` Right [["B", "C"]]
 
     describe "rankFor" $ do
         let with ts name = (plain Google name (Loc 0 0)){traits = ts}
@@ -198,11 +202,6 @@ main = hspec $ do
                 `shouldBe` ["both", "silent", "one", "fails"]
         it "ignores chips Google has no attribute for, and keeps the order when none apply" $
             order [DateNight] [with [("patio", False)] "a", with [] "b"] `shouldBe` ["a", "b"]
-
-        it "keeps up to two more categories" $ do
-            let cat t = "{\"title\": \"" <> t <> "\"}"
-                body = "{\"businesses\": [{\"id\": \"y\", \"name\": \"N\", \"coordinates\": {\"latitude\": 1, \"longitude\": 2}, \"categories\": [" <> L8.intercalate "," (map cat ["A", "B", "C", "D"]) <> "]}]}"
-            map moreCategories <$> parseWith parseYelp body `shouldBe` Right [["B", "C"]]
 
     describe "parseOverpass" $ do
         it "reads nodes and ways, skipping places without a name" $
