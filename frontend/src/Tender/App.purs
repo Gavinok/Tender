@@ -400,9 +400,10 @@ update model = case model, _ of
     ]
   _, JoinSession session link ->
     QR { session, link, copied: false, vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [] }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" } /\ [ pollVibe session ]
-  -- Keeps checking while in the lobby so everyone sees the same chips; stops once swiping
-  -- A place someone else changed is pointed out for a few seconds. Not on
-  -- the first check, which only brings what the lobby already had.
+  -- The lobby checks the vibe every few seconds so everyone sees the same
+  -- chips, and stops once swiping starts. A place someone else changed is
+  -- pointed out for a few seconds, except on the first check, which only
+  -- brings what the lobby already had.
   QR lobby, VibePolled v ->
     let
       changed = not (null lobby.vibe.choices) && v.place /= lobby.vibe.place
@@ -422,13 +423,13 @@ update model = case model, _ of
   QR lobby, SetCeiling most | not lobby.vibe.locked ->
     QR lobby { vibe = lobby.vibe { ceiling = most } }
       /\ [ setCeiling lobby.session most <#> either (const Nothing) (Just <<< VibeSaved) ]
-  -- The vibe box: tapping in shows the chips as suggestions, and picking
-  -- one stands in for typing it, so what was typed goes. The craving is
-  -- saved on Enter, Done or Start swiping, not on every keystroke, and
-  -- the lobby's regular check leaves what's being typed alone.
-  -- Just added to the box. The typed text was only filtering the
-  -- suggestions, so it goes, and so does the keyboard: on iPhones tapping
-  -- a button leaves the cursor in the box.
+  -- The vibe box: tapping in shows the chips as suggestions. The craving is
+  -- saved on Enter, Done or Start swiping, not on every keystroke, and the
+  -- lobby's regular check leaves what's being typed alone.
+  --
+  -- Picking a suggestion stands in for typing it. The typed text was only
+  -- filtering the suggestions, so it goes, and so does the keyboard: on
+  -- iPhones tapping a button leaves the cursor in the box.
   QR lobby, PickChip id | not lobby.vibe.locked ->
     let
       picked /\ effects = update (QR lobby { draft = "" }) (ToggleChip id)
@@ -470,9 +471,10 @@ update model = case model, _ of
     Active swiper { copied = true } screen /\ [ delay (Milliseconds 2000.0) $> Just HideCopied ]
   Active swiper screen, HideCopied -> Active swiper { copied = false } screen /\ []
 
-  -- Without a location the user can still join, and gets the session's
-  -- With a place chosen, nobody needs their location
-  -- A craving still being typed is saved first, so the search uses it
+  -- Join the session and find where to search from: the chosen place, or
+  -- the user's location. Without either the user still joins and gets the
+  -- session's location. A craving still being typed is saved first, so the
+  -- search uses it.
   QR lobby@{ session, vibe }, StartSwiping -> model /\
     [ do
         when (unsaved lobby) $ void $ setCraving session lobby.draft
