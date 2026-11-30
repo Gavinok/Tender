@@ -8,18 +8,18 @@ module Tender.App
 import Prelude
 
 import Data.Bifunctor (lmap)
-import Data.String (trim)
 import Data.Either (Either(..), either)
 import Data.Maybe (Maybe(..), isJust, maybe)
-import Effect.Class (liftEffect)
+import Data.String (trim)
 import Data.Tuple.Nested ((/\))
+import Effect.Class (liftEffect)
 import Flame (Update)
 import Tender.Api (createSession, findPlaces, getRestaurants, setPlace)
+import Tender.App.Lobby (inLobby)
+import Tender.App.Session (inSession)
 import Tender.Browser (LocationProblem(..), confirmLeave, existingSession, geolocation, reload, rememberSession, shareLink, startNewSession)
 import Tender.Effects (Updated, after, errorText, failed, firstHeartbeat, perform, pollVibe)
 import Tender.Message (Message(..))
-import Tender.App.Lobby (inLobby)
-import Tender.App.Session (inSession)
 import Tender.Model (Model(..), NoLocation, Screen(..), Sheet(..), locOf, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker)
 
 -- | What went wrong finding the user's location, and what they can do

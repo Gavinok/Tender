@@ -6,21 +6,20 @@ module Tender.App.Session
 
 import Prelude
 
-import Data.Monoid (guard)
-
 import Data.Array (cons, drop, elem, filter, head, length, null, snoc, uncons)
 import Data.Either (either)
 import Data.Maybe (Maybe(..), maybe)
-import Effect.Class (liftEffect)
+import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
+import Effect.Class (liftEffect)
 import Tender.Api (decide, getRestaurants, heartbeat, undo)
-import Tender.Swipe (flyOut)
-import Tender.Swipe as Swipe
 import Tender.Browser (shareLink, tabHidden, vibrate)
-import Tender.Types (Restaurant)
 import Tender.Effects (Updated, after, copiedFor, orFail, perform, retryLater, seconds, shareInvite, swipeFailed, toastFor, toastSlide)
 import Tender.Message (Message(..))
 import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
+import Tender.Swipe (flyOut)
+import Tender.Swipe as Swipe
+import Tender.Types (Restaurant)
 
 -- | Fly the card in front off to its side and send the decision on it
 swipeCard :: Swiper -> Restaurant -> Boolean -> Updated
