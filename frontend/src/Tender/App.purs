@@ -32,7 +32,7 @@ import Effect.Class (liftEffect)
 import Data.Tuple (Tuple)
 import Data.Tuple.Nested ((/\))
 import Flame (Update)
-import Tender.Api (ApiError(..), PresenceResponse, RestaurantsResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, UndoResponse, undo)
+import Tender.Api (ApiError(..), DecisionResponse, PresenceResponse, RestaurantsResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, UndoResponse, undo)
 import Data.Int (toNumber)
 import Tender.Vibe (Chip, Vibe)
 import Tender.Swipe (flyOut)
@@ -225,7 +225,7 @@ data Message
   | PollVibe
   -- | The decision on this restaurant is saved. Brings the session's matches
   -- | this person is part of, including ones others completed since.
-  | Decided { id :: RestaurantId, liked :: Boolean, matches :: Array RestaurantId, othersLiked :: Array RestaurantId, people :: Array Person }
+  | Decided Decision DecisionResponse
   -- | Time to tell the server the user is still here
   | Heartbeat
   -- | Who is in the session and the user's matches, or Nothing if the
@@ -388,11 +388,14 @@ shareInvite link =
 -- | Fly the card in front off to its side and send the decision on it
 swipeCard :: Swiper -> Restaurant -> Boolean -> Updated
 swipeCard swiper r liked =
-  Active swiper { waiting = true } (Swiping r) /\
-    [ do
-        liftEffect $ flyOut (if liked then Swipe.Right else Swipe.Left)
-        decide swiper.user r.id liked <#> Just <<< either (swipeFailed { id: r.id, liked }) \d -> Decided { id: r.id, liked, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
-    ]
+  let
+    decision = { id: r.id, liked }
+  in
+    Active swiper { waiting = true } (Swiping r) /\
+      [ do
+          liftEffect $ flyOut (if liked then Swipe.Right else Swipe.Left)
+          decide swiper.user r.id liked <#> Just <<< either (swipeFailed decision) (Decided decision)
+      ]
 
 -- | Show the next restaurant, or say there are none left
 advance :: Swiper -> Updated
@@ -656,11 +659,11 @@ update model = case model, _ of
   Active swiper (Swiping r), Like -> swipeCard swiper r true
   Active swiper (Swiping r), Dislike -> swipeCard swiper r false
   -- Ignored if it's late and the card has already gone, so a doubled response can't skip one
-  Active swiper (Swiping r), Decided d | r.id == d.id ->
+  Active swiper (Swiping r), Decided d answer | r.id == d.id ->
     let
       liked = if d.liked then cons r swiper.liked else swiper.liked
-      swipe = { restaurant: r, liked: d.liked, matched: d.liked && elem r.id d.matches }
-      { new, swiper: next } = newMatches d.matches swiper { upcoming = likedFirst d.othersLiked swiper.upcoming, othersLiked = d.othersLiked, liked = liked, people = d.people, history = remember swipe swiper.history, waiting = false }
+      swipe = { restaurant: r, liked: d.liked, matched: d.liked && elem r.id answer.matches }
+      { new, swiper: next } = newMatches answer.matches swiper { upcoming = likedFirst answer.othersLiked swiper.upcoming, othersLiked = answer.othersLiked, liked = liked, people = answer.people, history = remember swipe swiper.history, waiting = false }
     in
       -- Celebrate the first match, newest first; later ones get a toast so
       -- swiping isn't interrupted. Any others are in the list of matches.
@@ -670,7 +673,7 @@ update model = case model, _ of
           | otherwise -> withToast m (advance next) /\ [ perform vibrate, after toastFor (HideToast m.id) ]
         Nothing -> advance next
   -- Late, but who's here and how far along is still news
-  Active swiper screen, Decided d -> Active swiper { people = d.people, waiting = false } screen /\ []
+  Active swiper screen, Decided _ answer -> Active swiper { people = answer.people, waiting = false } screen /\ []
   -- The card has already flown off, so carry on with the next and keep trying
   -- quietly. Only a vanished session is worth stopping for.
   Active swiper screen, NotSent d ->

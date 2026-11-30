@@ -86,20 +86,20 @@ friend = { you: false, status: Status.Done, swiped: 20, left: Just 0 }
 
 -- | A decision saved, with what others liked and no matches
 decided :: String -> Boolean -> Array String -> Message
-decided id liked others = Decided { id: RestaurantId id, liked, matches: [], othersLiked: map RestaurantId others, people: [] }
+decided id liked others = Decided { id: RestaurantId id, liked } { matches: [], othersLiked: map RestaurantId others, people: [] }
 
 -- | A like saved, with the session's matches this person is part of
 likedWithMatches :: String -> Array String -> Message
-likedWithMatches id matches = Decided { id: RestaurantId id, liked: true, matches: map RestaurantId matches, othersLiked: [], people: [] }
+likedWithMatches id matches = Decided { id: RestaurantId id, liked: true } { matches: map RestaurantId matches, othersLiked: [], people: [] }
 
 withPeople :: Array Person -> Message -> Message
 withPeople people = case _ of
-  Decided d -> Decided d { people = people }
+  Decided d answer -> Decided d answer { people = people }
   other -> other
 
 withMatches :: Array String -> Message -> Message
 withMatches ids = case _ of
-  Decided d -> Decided d { matches = map RestaurantId ids }
+  Decided d answer -> Decided d answer { matches = map RestaurantId ids }
   m -> m
 
 -- | Swipes as the history keeps them
