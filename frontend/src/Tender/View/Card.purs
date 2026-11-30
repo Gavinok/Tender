@@ -71,7 +71,7 @@ chip text =
 stamp :: ∀ a. String -> String -> String -> Html a
 stamp text classes opacity =
   HE.span
-    [ HA.class' ("absolute top-16 rounded-xl border-4 px-3 py-1 text-4xl font-display tracking-wider " <> classes)
+    [ HA.class' ("pointer-events-none absolute top-16 rounded-xl border-4 px-3 py-1 text-4xl font-display tracking-wider " <> classes)
     , HA.style { opacity }
     , HA.createAttribute "aria-hidden" "true"
     ]
@@ -111,13 +111,22 @@ photoBars count showing
       bar i = HE.span [ HA.class' ("h-1 flex-1 rounded-full " <> if i == showing then "bg-white" else "bg-white/40") ] []
 
 -- | Chevrons at the edges of the card where tapping changes photo. They only
--- | show on a card with more than one photo, and brighten on hover.
+-- | show on a card with more than one photo. Each sits in the part of the
+-- | card a tap there goes to (the left third back, the rest forward, see
+-- | Swipe.js), and brightens while a mouse is over that part. Taps pass
+-- | through to the card, which handles them.
 photoArrows :: ∀ a. Int -> Html a
 photoArrows count
   | count < 2 = HE.text ""
   | otherwise =
-      HE.div [ HA.class' "pointer-events-none absolute inset-x-1 top-1/3 flex justify-between text-white/60 transition hover:text-white", HA.createAttribute "aria-hidden" "true" ]
-        [ icon ChevronLeft "h-8 w-8 drop-shadow", icon ChevronRight "h-8 w-8 drop-shadow" ]
+      HE.div [ HA.createAttribute "aria-hidden" "true" ]
+        [ zone "left-0 w-1/3" ChevronLeft "left-1"
+        , zone "right-0 w-2/3" ChevronRight "right-1"
+        ]
+      where
+      zone area chevron edge =
+        HE.div [ HA.class' ("group/zone absolute inset-y-0 text-white/60 " <> area) ]
+          [ icon chevron ("absolute top-1/3 h-8 w-8 drop-shadow transition mouse:group-hover/zone:text-white " <> edge) ]
 
 -- | The restaurant's photo with what the decision needs over the bottom of
 -- | it, and a badge when someone else in the group already liked it. The
@@ -133,7 +142,7 @@ restaurantCard { likedByOthers, vibe, photo, toggleDetails, returned } r =
     [ restaurantPhoto r photo "pointer-events-none absolute inset-0 h-full w-full"
     , photoBars (length r.photos) photo
     , photoArrows (length r.photos)
-    , HE.div [ HA.class' "absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" ] []
+    , HE.div [ HA.class' "pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" ] []
     -- Fade in while dragging, see Swipe.js
     , stamp "YUM" "left-5 -rotate-12 border-star text-star" "var(--like, 0)"
     , stamp "NOPE" "right-5 rotate-12 border-white text-white" "var(--nope, 0)"
