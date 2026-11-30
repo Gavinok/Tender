@@ -15,9 +15,16 @@ import Tender.Model (Lobby)
 import Tender.QR (qrDataUrl)
 import Tender.View.Button (Variant(..), button)
 import Tender.View.Icon (Icon(..), icon)
-import Tender.View.PlacePicker (placeSearch, searchingNear)
-import Tender.Types (Found, Url)
+import Tender.View.PlacePicker (PickerMessages, placeSearch, searchingNear)
+import Tender.Types (Url)
 import Tender.View.Sheet (sheet)
+
+-- | What the lobby's controls send
+type LobbyMessages a = { share :: a, start :: a, bigQR :: a, vibe :: VibeMessages a, picker :: PickerMessages a }
+
+-- | What the vibe box sends: toggle or pick a chip, open and close the box,
+-- | type a craving, or set the price
+type VibeMessages a = { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }
 
 -- | Invite people to the session, then start. Everything fits on a phone:
 -- | the vibe is one box whose suggestions open on tap, the QR code takes
@@ -25,7 +32,7 @@ import Tender.View.Sheet (sheet)
 lobby
   :: ∀ a
    . Lobby
-  -> { share :: a, start :: a, bigQR :: a, vibe :: { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }, picker :: { open :: a, clear :: a, query :: String -> a, find :: a, choose :: Found -> a, close :: a } }
+  -> LobbyMessages a
   -> Html a
 lobby l@{ link, copied, vibe, picker, bigQR, placeChanged } on =
   HE.div [ HA.class' "flex min-h-0 flex-1 flex-col items-center gap-3 text-center" ]
@@ -96,7 +103,7 @@ bigCode link close =
 vibeBox
   :: ∀ a
    . Lobby
-  -> { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }
+  -> VibeMessages a
   -> Html a
 vibeBox { vibe, vibeOpen, draft } on =
   HE.section [ HA.class' "-mx-4 flex w-[calc(100%+2rem)] flex-col gap-1 mouse:mx-0 mouse:w-full", HA.createAttribute "aria-label" "Vibe" ]

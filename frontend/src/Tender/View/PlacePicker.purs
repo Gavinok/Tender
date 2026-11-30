@@ -1,6 +1,6 @@
 -- | Saying where the group is eating, for when locations are wrong or
 -- | missing: type a neighbourhood, address or city, then pick a match
-module Tender.View.PlacePicker (placePicker, placeSearch, searchingNear) where
+module Tender.View.PlacePicker (PickerMessages, placePicker, placeSearch, searchingNear) where
 
 import Prelude
 
@@ -11,6 +11,10 @@ import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Model (Picker)
 import Tender.Types (Found, Place)
+
+-- | What the place lookup sends: open and close it, type, search, pick a
+-- | result, or go back to everyone's locations
+type PickerMessages a = { open :: a, clear :: a, query :: String -> a, find :: a, choose :: Found -> a, close :: a }
 
 placePicker
   :: ∀ a r

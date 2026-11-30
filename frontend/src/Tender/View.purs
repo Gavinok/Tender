@@ -11,10 +11,10 @@ import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Message (Message(..))
 import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo)
-import Tender.Types (Found, photoUrl)
+import Tender.Types (photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
-import Tender.View.PlacePicker (placePicker)
+import Tender.View.PlacePicker (PickerMessages, placePicker)
 import Tender.View.Presence (sessionButton, waitingOn)
 import Tender.View.Lobby (lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
@@ -34,7 +34,7 @@ undoLabel swiper = case head swiper.history of
     | otherwise -> fold [ "Undo ", if swipe.liked then "like" else "nope", " on ", swipe.restaurant.name ]
   Nothing -> "Nothing to undo"
 
-pickerMessages :: { open :: Message, clear :: Message, query :: String -> Message, find :: Message, choose :: Found -> Message, close :: Message }
+pickerMessages :: PickerMessages Message
 pickerMessages = { open: OpenPicker, clear: ClearPlace, query: PlaceQuery, find: FindPlaces, choose: ChoosePlace, close: ClosePicker }
 
 -- | `view` updates the app markup whenever the model is updated
