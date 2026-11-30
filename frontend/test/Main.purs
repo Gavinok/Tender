@@ -123,7 +123,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
 
   describe "update" do
     it "fetches the restaurants once started" do
-      step (QR lobbyAt) (Started (SessionId "s") (UserId "u") (Right here))
+      step (InLobby lobbyAt) (Started (SessionId "s") (UserId "u") (Right here))
         `shouldEqual` Tuple (Active swiper { radius = 0.0, maxRadius = 0.0 } Fetching) 2
 
     it "shows the first restaurant and keeps the rest" do
@@ -196,9 +196,9 @@ main = runSpecAndExitProcess [ consoleReporter ] do
         `shouldEqual` Active swiper (Swiping (restaurant "a"))
 
     it "opens the lobby's big QR code, and closes it, then the place lookup, with Escape" do
-      step (QR lobbyAt) ToggleQR `shouldEqual` Tuple (QR lobbyAt { bigQR = true }) 0
-      fst (step (QR lobbyAt { picker = Just blankPicker, bigQR = true }) (KeyPressed "Escape")) `shouldEqual` QR lobbyAt { picker = Just blankPicker }
-      fst (step (QR lobbyAt { picker = Just blankPicker }) (KeyPressed "Escape")) `shouldEqual` QR lobbyAt
+      step (InLobby lobbyAt) ToggleQR `shouldEqual` Tuple (InLobby lobbyAt { bigQR = true }) 0
+      fst (step (InLobby lobbyAt { picker = Just blankPicker, bigQR = true }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt { picker = Just blankPicker }
+      fst (step (InLobby lobbyAt { picker = Just blankPicker }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
 
     it "opens and closes the session sheet" do
       step (Active swiper (Swiping (restaurant "a"))) ToggleSession
@@ -239,7 +239,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       step (Active swiper Fetching) (LocationFailed (SessionId "s") (UserId "u") Blocked "Nobody else has one.")
         `shouldEqual` Tuple (NeedLocation { session: SessionId "s", user: UserId "u", message: locationText Blocked <> " Nobody else has one.", picker: Nothing }) 0
       step (NeedLocation { session: SessionId "s", user: UserId "u", message: "x", picker: Nothing }) RetryLocation `shouldEqual` Tuple Loading 1
-      step (QR lobbyAt) RetryLocation `shouldEqual` Tuple (QR lobbyAt) 0
+      step (InLobby lobbyAt) RetryLocation `shouldEqual` Tuple (InLobby lobbyAt) 0
 
     it "says what to do for each way finding the location can fail" do
       locationText Blocked `shouldSatisfy` contains (Pattern "address bar")
@@ -248,38 +248,38 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       locationText TimedOut `shouldSatisfy` contains (Pattern "too long")
 
     it "opens the picker in the lobby until it's locked" do
-      step (QR lobbyAt) OpenPicker `shouldEqual` Tuple (QR lobbyAt { picker = Just blankPicker }) 0
-      step (QR lobbyAt { vibe { locked = true } }) OpenPicker `shouldEqual` Tuple (QR lobbyAt { vibe { locked = true } }) 0
-      step (QR lobbyAt { picker = Just blankPicker }) ClosePicker `shouldEqual` Tuple (QR lobbyAt) 0
+      step (InLobby lobbyAt) OpenPicker `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker }) 0
+      step (InLobby lobbyAt { vibe { locked = true } }) OpenPicker `shouldEqual` Tuple (InLobby lobbyAt { vibe { locked = true } }) 0
+      step (InLobby lobbyAt { picker = Just blankPicker }) ClosePicker `shouldEqual` Tuple (InLobby lobbyAt) 0
 
     it "looks up what was typed once it's long enough" do
-      step (QR lobbyAt { picker = Just blankPicker }) (PlaceQuery "K")
-        `shouldEqual` Tuple (QR lobbyAt { picker = Just blankPicker { query = "K" } }) 0
+      step (InLobby lobbyAt { picker = Just blankPicker }) (PlaceQuery "K")
+        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "K" } }) 0
       -- The backend says if it's too short, so even one letter is sent
-      step (QR lobbyAt { picker = Just blankPicker { query = "K" } }) FindPlaces
-        `shouldEqual` Tuple (QR lobbyAt { picker = Just blankPicker { query = "K", searching = true } }) 1
-      step (QR lobbyAt { picker = Just blankPicker { query = "Kelowna" } }) FindPlaces
-        `shouldEqual` Tuple (QR lobbyAt { picker = Just blankPicker { query = "Kelowna", searching = true } }) 1
-      step (QR lobbyAt { picker = Just blankPicker { searching = true } }) (PlacesFound (Right [ kelowna ]))
-        `shouldEqual` Tuple (QR lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) 0
+      step (InLobby lobbyAt { picker = Just blankPicker { query = "K" } }) FindPlaces
+        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "K", searching = true } }) 1
+      step (InLobby lobbyAt { picker = Just blankPicker { query = "Kelowna" } }) FindPlaces
+        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "Kelowna", searching = true } }) 1
+      step (InLobby lobbyAt { picker = Just blankPicker { searching = true } }) (PlacesFound (Right [ kelowna ]))
+        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) 0
 
     it "shares the chosen place with the session, and can go back to locations" do
-      step (QR lobbyAt { picker = Just blankPicker }) (ChoosePlace kelowna)
-        `shouldEqual` Tuple (QR lobbyAt { vibe { place = Just kelownaPlace } }) 1
-      step (QR lobbyAt { vibe { place = Just kelownaPlace } }) ClearPlace `shouldEqual` Tuple (QR lobbyAt) 1
-      step (QR lobbyAt { vibe { place = Just kelownaPlace }, picker = Just blankPicker }) ClearPlace `shouldEqual` Tuple (QR lobbyAt) 1
+      step (InLobby lobbyAt { picker = Just blankPicker }) (ChoosePlace kelowna)
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) 1
+      step (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) ClearPlace `shouldEqual` Tuple (InLobby lobbyAt) 1
+      step (InLobby lobbyAt { vibe { place = Just kelownaPlace }, picker = Just blankPicker }) ClearPlace `shouldEqual` Tuple (InLobby lobbyAt) 1
 
     it "points out a place someone else changed, then stops" do
-      step (QR lobbyAt) (VibePolled lobbyAt.vibe { place = Just kelownaPlace })
-        `shouldEqual` Tuple (QR lobbyAt { vibe { place = Just kelownaPlace }, placeChanged = true }) 2
-      step (QR lobbyAt { vibe { place = Just kelownaPlace } }) (VibePolled lobbyAt.vibe { place = Just kelownaPlace })
-        `shouldEqual` Tuple (QR lobbyAt { vibe { place = Just kelownaPlace } }) 1
-      step (QR lobbyAt { placeChanged = true }) PlaceSeen `shouldEqual` Tuple (QR lobbyAt) 0
+      step (InLobby lobbyAt) (VibePolled lobbyAt.vibe { place = Just kelownaPlace })
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { place = Just kelownaPlace }, placeChanged = true }) 2
+      step (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) (VibePolled lobbyAt.vibe { place = Just kelownaPlace })
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) 1
+      step (InLobby lobbyAt { placeChanged = true }) PlaceSeen `shouldEqual` Tuple (InLobby lobbyAt) 0
 
     it "doesn't point out the place the lobby's first check brings" do
       let joining = lobbyAt { vibe { choices = [] } }
-      step (QR joining) (VibePolled lobbyAt.vibe { place = Just kelownaPlace })
-        `shouldEqual` Tuple (QR lobbyAt { vibe { place = Just kelownaPlace } }) 1
+      step (InLobby joining) (VibePolled lobbyAt.vibe { place = Just kelownaPlace })
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) 1
 
     it "starts from a chosen place when there's no location" do
       step (NeedLocation { session: SessionId "s", user: UserId "u", message: "x", picker: Nothing }) OpenPicker
@@ -289,12 +289,12 @@ main = runSpecAndExitProcess [ consoleReporter ] do
 
     it "leaves for a new session from any screen" do
       step (Active swiper (Swiping (restaurant "a"))) NewSession `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 1
-      step (QR lobbyAt) NewSession `shouldEqual` Tuple (QR lobbyAt) 1
+      step (InLobby lobbyAt) NewSession `shouldEqual` Tuple (InLobby lobbyAt) 1
       step (ServerError "x") NewSession `shouldEqual` Tuple (ServerError "x") 1
 
     it "shows the link was copied, then hides it again" do
-      step (QR lobbyAt) LinkCopied `shouldEqual` Tuple (QR lobbyAt { copied = true }) 1
-      step (QR lobbyAt { copied = true }) HideCopied `shouldEqual` Tuple (QR lobbyAt) 0
+      step (InLobby lobbyAt) LinkCopied `shouldEqual` Tuple (InLobby lobbyAt { copied = true }) 1
+      step (InLobby lobbyAt { copied = true }) HideCopied `shouldEqual` Tuple (InLobby lobbyAt) 0
 
     it "flips through a card's photos without going past either end" do
       step (Active swiper (Swiping (restaurant "a"))) NextPhoto `shouldEqual` Tuple (Active swiper { photo = 1 } (Swiping (restaurant "a"))) 0
@@ -357,45 +357,45 @@ main = runSpecAndExitProcess [ consoleReporter ] do
         `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) 0
 
     it "opens the vibe box with the saved craving to edit, and saves what's typed" do
-      step (QR lobbyAt { vibe { craving = Just "ramen" } }) OpenVibe
-        `shouldEqual` Tuple (QR lobbyAt { vibe { craving = Just "ramen" }, vibeOpen = true, draft = "ramen" }) 0
-      step (QR lobbyAt { vibeOpen = true }) (DraftCraving "tacos")
-        `shouldEqual` Tuple (QR lobbyAt { vibeOpen = true, draft = "tacos" }) 0
-      step (QR lobbyAt { vibeOpen = true, draft = " tacos " }) SaveCraving
-        `shouldEqual` Tuple (QR lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = " tacos " }) 1
-      step (QR lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = "tacos" }) SaveCraving
-        `shouldEqual` Tuple (QR lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = "tacos" }) 0
-      step (QR lobbyAt { vibe { locked = true } }) OpenVibe `shouldEqual` Tuple (QR lobbyAt { vibe { locked = true } }) 0
+      step (InLobby lobbyAt { vibe { craving = Just "ramen" } }) OpenVibe
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "ramen" }, vibeOpen = true, draft = "ramen" }) 0
+      step (InLobby lobbyAt { vibeOpen = true }) (DraftCraving "tacos")
+        `shouldEqual` Tuple (InLobby lobbyAt { vibeOpen = true, draft = "tacos" }) 0
+      step (InLobby lobbyAt { vibeOpen = true, draft = " tacos " }) SaveCraving
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = " tacos " }) 1
+      step (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = "tacos" }) SaveCraving
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = "tacos" }) 0
+      step (InLobby lobbyAt { vibe { locked = true } }) OpenVibe `shouldEqual` Tuple (InLobby lobbyAt { vibe { locked = true } }) 0
 
     it "closes the vibe box with Done or Escape, saving what's typed" do
-      step (QR lobbyAt { vibeOpen = true, draft = "tacos" }) CloseVibe
-        `shouldEqual` Tuple (QR lobbyAt { vibe { craving = Just "tacos" }, draft = "tacos" }) 2
-      fst (step (QR lobbyAt { vibeOpen = true }) (KeyPressed "Escape")) `shouldEqual` QR lobbyAt
+      step (InLobby lobbyAt { vibeOpen = true, draft = "tacos" }) CloseVibe
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, draft = "tacos" }) 2
+      fst (step (InLobby lobbyAt { vibeOpen = true }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
 
     it "takes a picked suggestion in place of what was typed" do
-      step (QR lobbyAt { vibeOpen = true, draft = "pat" }) (PickChip "patio")
-        `shouldEqual` Tuple (QR lobbyAt { vibe { chips = [ "patio" ] }, vibeOpen = true }) 2
+      step (InLobby lobbyAt { vibeOpen = true, draft = "pat" }) (PickChip "patio")
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { chips = [ "patio" ] }, vibeOpen = true }) 2
 
     it "keeps what's being typed when the lobby checks the vibe again" do
-      step (QR lobbyAt { vibeOpen = true, draft = "tac" }) (VibePolled lobbyAt.vibe { craving = Just "sushi" })
-        `shouldEqual` Tuple (QR lobbyAt { vibe { craving = Just "sushi" }, vibeOpen = true, draft = "tac" }) 1
+      step (InLobby lobbyAt { vibeOpen = true, draft = "tac" }) (VibePolled lobbyAt.vibe { craving = Just "sushi" })
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "sushi" }, vibeOpen = true, draft = "tac" }) 1
 
     it "sets the price ceiling at once and saves it, until swiping starts" do
-      step (QR lobbyAt) (SetCeiling (Just 30)) `shouldEqual` Tuple (QR lobbyAt { vibe { ceiling = Just 30 } }) 1
-      step (QR lobbyAt { vibe { ceiling = Just 30 } }) (SetCeiling Nothing) `shouldEqual` Tuple (QR lobbyAt) 1
-      step (QR lobbyAt { vibe { locked = true } }) (SetCeiling (Just 30)) `shouldEqual` Tuple (QR lobbyAt { vibe { locked = true } }) 0
+      step (InLobby lobbyAt) (SetCeiling (Just 30)) `shouldEqual` Tuple (InLobby lobbyAt { vibe { ceiling = Just 30 } }) 1
+      step (InLobby lobbyAt { vibe { ceiling = Just 30 } }) (SetCeiling Nothing) `shouldEqual` Tuple (InLobby lobbyAt) 1
+      step (InLobby lobbyAt { vibe { locked = true } }) (SetCeiling (Just 30)) `shouldEqual` Tuple (InLobby lobbyAt { vibe { locked = true } }) 0
 
     it "toggles a vibe chip and saves it" do
-      step (QR lobbyAt) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) 1
-      step (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt) 1
+      step (InLobby lobbyAt) (ToggleChip "patio") `shouldEqual` Tuple (InLobby lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) 1
+      step (InLobby lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) (ToggleChip "patio") `shouldEqual` Tuple (InLobby lobbyAt) 1
 
     it "doesn't change chips once swiping has started" do
       let locked = lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: true, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }
-      step (QR locked) (ToggleChip "drinks") `shouldEqual` Tuple (QR locked) 0
+      step (InLobby locked) (ToggleChip "drinks") `shouldEqual` Tuple (InLobby locked) 0
 
     it "shows the vibe others picked and checks again later" do
-      step (QR lobbyAt) (VibePolled { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] })
-        `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) 1
+      step (InLobby lobbyAt) (VibePolled { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] })
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe = { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) 1
 
     it "stops checking the vibe once swiping" do
       step (Active swiper Fetching) PollVibe `shouldEqual` Tuple (Active swiper Fetching) 0
@@ -555,41 +555,41 @@ main = runSpecAndExitProcess [ consoleReporter ] do
     it "tells people their swipes are waiting while some are unsent" do
       renders (Active swiper { unsent = [ { id: RestaurantId "a", liked: true } ] } (Swiping (restaurant "b"))) "Your swipes are saved"
     it "shows a local QR code in the lobby, without the unreadable link under it" do
-      renders (QR lobbyAt) "src=\"data:image/svg+xml"
-      renders (QR lobbyAt) "Share invite"
+      renders (InLobby lobbyAt) "src=\"data:image/svg+xml"
+      renders (InLobby lobbyAt) "Share invite"
     it "puts the chosen chips in the vibe box as tokens, and the rest as suggestions" do
       let picked = lobbyAt { vibe { chips = [ "patio" ] } }
-      renders (QR picked) "aria-label=\"Remove ☀️ Patio\""
-      rendersNot (QR picked) ">☀️ Patio</button>"
-      renders (QR picked) ">🥦 Veggie</button>"
-      renders (QR lobbyAt) "placeholder=\"What are you in the mood for?\""
-      renders (QR picked) "placeholder=\"Anything else?\""
+      renders (InLobby picked) "aria-label=\"Remove ☀️ Patio\""
+      rendersNot (InLobby picked) ">☀️ Patio</button>"
+      renders (InLobby picked) ">🥦 Veggie</button>"
+      renders (InLobby lobbyAt) "placeholder=\"What are you in the mood for?\""
+      renders (InLobby picked) "placeholder=\"Anything else?\""
     it "shows the saved craving in the box first, or what's being typed while it's open" do
-      renders (QR lobbyAt { vibe { craving = Just "ramen" } }) ">“ramen”<"
-      renders (QR lobbyAt { vibe { craving = Just "ramen" }, vibeOpen = true, draft = "tac" }) "value=\"tac\""
+      renders (InLobby lobbyAt { vibe { craving = Just "ramen" } }) ">“ramen”<"
+      renders (InLobby lobbyAt { vibe { craving = Just "ramen" }, vibeOpen = true, draft = "tac" }) "value=\"tac\""
     it "filters the suggestions by what's typed while the box is open" do
-      renders (QR lobbyAt { vibeOpen = true, draft = "veg" }) ">🥦 Veggie</button>"
-      rendersNot (QR lobbyAt { vibeOpen = true, draft = "veg" }) ">☀️ Patio</button>"
-      renders (QR lobbyAt { vibeOpen = true, draft = "veg" }) ">Done<"
+      renders (InLobby lobbyAt { vibeOpen = true, draft = "veg" }) ">🥦 Veggie</button>"
+      rendersNot (InLobby lobbyAt { vibeOpen = true, draft = "veg" }) ">☀️ Patio</button>"
+      renders (InLobby lobbyAt { vibeOpen = true, draft = "veg" }) ">Done<"
     it "locks the vibe box once someone starts swiping" do
-      renders (QR lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "Locked in"
-      rendersNot (QR lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "aria-label=\"Suggestions\""
+      renders (InLobby lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "Locked in"
+      rendersNot (InLobby lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "aria-label=\"Suggestions\""
     it "puts the price first in the vibe box, with the phone's own picker" do
-      renders (QR lobbyAt) ">Any price<"
-      renders (QR lobbyAt { vibe { ceiling = Just 30 } }) ">Under $30<"
-      renders (QR lobbyAt) "aria-label=\"Price per person\""
-      renders (QR lobbyAt) ">Under $60 a person<"
-      renders (QR lobbyAt { vibe { ceiling = Just 30 } }) "bg-brand-500 text-white\">Under $30"
+      renders (InLobby lobbyAt) ">Any price<"
+      renders (InLobby lobbyAt { vibe { ceiling = Just 30 } }) ">Under $30<"
+      renders (InLobby lobbyAt) "aria-label=\"Price per person\""
+      renders (InLobby lobbyAt) ">Under $60 a person<"
+      renders (InLobby lobbyAt { vibe { ceiling = Just 30 } }) "bg-brand-500 text-white\">Under $30"
     it "shows the price ceiling with the vibe while swiping, and why nothing's left" do
       renders (Active swiper { showSession = true, ceiling = Just 30 } (Swiping (restaurant "a"))) ">Under $30<"
       renders (Active swiper { ceiling = Just 30 } NoneLeft) "Only places under $30 a person"
       rendersNot (Active swiper NoneLeft) "Only places under"
     it "shows the QR code full screen when tapped" do
-      renders (QR lobbyAt { bigQR = true }) "Tap to close"
+      renders (InLobby lobbyAt { bigQR = true }) "Tap to close"
     it "shows the restaurant while swiping" do
       renders (Active swiper (Swiping (restaurant "Pho Real"))) "Pho Real"
       renders (Active swiper (Swiping (restaurant "Pho Real"))) "aria-label=\"0 matches\""
-      renders (QR lobbyAt) "aria-label=\"Start a new session\""
+      renders (InLobby lobbyAt) "aria-label=\"Start a new session\""
     it "marks restaurants someone else liked" do
       renders (Active swiper { othersLiked = [ RestaurantId "a" ] } (Swiping (restaurant "a"))) "Someone&#39;s keen"
     it "shows the photo through the backend with its credit and a Google Maps link" do
@@ -646,21 +646,21 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       renders (NeedLocation { session: SessionId "s", user: UserId "u", message: "Location is blocked for this site.", picker: Nothing }) "Location is blocked for this site."
       renders (NeedLocation { session: SessionId "s", user: UserId "u", message: "x", picker: Nothing }) ">Try again<"
       renders (NeedLocation { session: SessionId "s", user: UserId "u", message: "x", picker: Nothing }) "Tell us where you&#39;re eating"
-      renders (QR lobbyAt) ">you all<"
-      renders (QR lobbyAt) ">Somewhere else?<"
-      renders (QR lobbyAt { vibe { place = Just kelownaPlace } }) ">Kelowna<"
-      renders (QR lobbyAt { vibe { place = Just kelownaPlace } }) ">Change<"
-      rendersNot (QR lobbyAt { vibe { place = Just kelownaPlace } }) "Use our locations"
-      renders (QR lobbyAt { vibe { place = Just kelownaPlace }, picker = Just blankPicker }) ">Use our locations<"
-      rendersNot (QR lobbyAt { picker = Just blankPicker }) "Use our locations"
-      rendersNot (QR lobbyAt { picker = Just blankPicker }) ">Cancel<"
-      renders (QR lobbyAt { vibe { locked = true } }) "· Locked in"
-      rendersNot (QR lobbyAt { vibe { locked = true } }) "Somewhere else?"
-      renders (QR lobbyAt { vibe { place = Just kelownaPlace }, placeChanged = true }) "Someone set the place to Kelowna"
-      renders (QR lobbyAt { placeChanged = true }) "Someone switched back to your own locations"
-      renders (QR lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Where are you eating?"
-      renders (QR lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Kelowna, BC, Canada"
-      renders (QR lobbyAt { picker = Just blankPicker { results = Just [] } }) "Nothing matched"
+      renders (InLobby lobbyAt) ">you all<"
+      renders (InLobby lobbyAt) ">Somewhere else?<"
+      renders (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) ">Kelowna<"
+      renders (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) ">Change<"
+      rendersNot (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) "Use our locations"
+      renders (InLobby lobbyAt { vibe { place = Just kelownaPlace }, picker = Just blankPicker }) ">Use our locations<"
+      rendersNot (InLobby lobbyAt { picker = Just blankPicker }) "Use our locations"
+      rendersNot (InLobby lobbyAt { picker = Just blankPicker }) ">Cancel<"
+      renders (InLobby lobbyAt { vibe { locked = true } }) "· Locked in"
+      rendersNot (InLobby lobbyAt { vibe { locked = true } }) "Somewhere else?"
+      renders (InLobby lobbyAt { vibe { place = Just kelownaPlace }, placeChanged = true }) "Someone set the place to Kelowna"
+      renders (InLobby lobbyAt { placeChanged = true }) "Someone switched back to your own locations"
+      renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Where are you eating?"
+      renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Kelowna, BC, Canada"
+      renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [] } }) "Nothing matched"
       renders (Active swiper { showSession = true, people = [ me, friend, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "2 here · 1 done"
       renders (Active swiper { showSession = true, people = [ me, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "border-dashed"
       renders (Active swiper { showSession = true, people = [ me, friend ] } NoneLeft) ">You<"

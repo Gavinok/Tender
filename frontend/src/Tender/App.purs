@@ -145,7 +145,7 @@ type Picker =
 data Model
   = Loading
   -- | Waiting to start, with the link others can use to join
-  | QR Lobby
+  | InLobby Lobby
   | Active Swiper Screen
   | ServerError ErrorMessage
   -- | Joined, but there's no location to search from: the user's couldn't be
@@ -342,14 +342,14 @@ newPicker = { query: "", results: Nothing, searching: false, problem: Nothing }
 
 pickerOf :: Model -> Maybe Picker
 pickerOf = case _ of
-  QR lobby -> lobby.picker
+  InLobby lobby -> lobby.picker
   NeedLocation n -> n.picker
   _ -> Nothing
 
 -- | Change the open picker, wherever it is
 withPicker :: Model -> (Maybe Picker -> Maybe Picker) -> Model
 withPicker model f = case model of
-  QR lobby -> QR lobby { picker = f lobby.picker }
+  InLobby lobby -> InLobby lobby { picker = f lobby.picker }
   NeedLocation n -> NeedLocation n { picker = f n.picker }
   _ -> model
 
@@ -506,29 +506,29 @@ update model = case model, _ of
             JoinSession s <$> shareLink s
     ]
   _, JoinSession session link ->
-    QR (newLobby session link) /\ [ pollVibe session ]
+    InLobby (newLobby session link) /\ [ pollVibe session ]
   -- The lobby checks the vibe every few seconds so everyone sees the same
   -- chips, and stops once swiping starts. A place someone else changed is
   -- pointed out for a few seconds, except on the first check, which only
   -- brings what the lobby already had.
-  QR lobby, VibePolled v ->
+  InLobby lobby, VibePolled v ->
     let
       changed = not (null lobby.vibe.choices) && v.place /= lobby.vibe.place
     in
-      QR lobby { vibe = v, placeChanged = changed || lobby.placeChanged }
+      InLobby lobby { vibe = v, placeChanged = changed || lobby.placeChanged }
         /\ ([ after pollEvery PollVibe ] <> if changed then [ after placeChangedFor PlaceSeen ] else [])
-  QR lobby, PlaceSeen -> QR lobby { placeChanged = false } /\ []
-  QR { session }, PollVibe -> model /\ [ pollVibe session ]
-  QR lobby, VibeSaved v -> QR lobby { vibe = v } /\ []
-  QR lobby, ToggleChip id | not lobby.vibe.locked ->
+  InLobby lobby, PlaceSeen -> InLobby lobby { placeChanged = false } /\ []
+  InLobby { session }, PollVibe -> model /\ [ pollVibe session ]
+  InLobby lobby, VibeSaved v -> InLobby lobby { vibe = v } /\ []
+  InLobby lobby, ToggleChip id | not lobby.vibe.locked ->
     let
       chosen = if elem id lobby.vibe.chips then filter (_ /= id) lobby.vibe.chips else snoc lobby.vibe.chips id
     in
-      QR lobby { vibe = lobby.vibe { chips = chosen } }
+      InLobby lobby { vibe = lobby.vibe { chips = chosen } }
         /\ [ setVibe lobby.session chosen <#> savedVibe ]
   -- Shared like the chips: shown at once, then saved
-  QR lobby, SetCeiling most | not lobby.vibe.locked ->
-    QR lobby { vibe = lobby.vibe { ceiling = most } }
+  InLobby lobby, SetCeiling most | not lobby.vibe.locked ->
+    InLobby lobby { vibe = lobby.vibe { ceiling = most } }
       /\ [ setCeiling lobby.session most <#> savedVibe ]
   -- The vibe box: tapping in shows the chips as suggestions. The craving is
   -- saved on Enter, Done or Start swiping, not on every keystroke, and the
@@ -537,33 +537,33 @@ update model = case model, _ of
   -- Picking a suggestion stands in for typing it. The typed text was only
   -- filtering the suggestions, so it goes, and so does the keyboard: on
   -- iPhones tapping a button leaves the cursor in the box.
-  QR lobby, PickChip id | not lobby.vibe.locked ->
+  InLobby lobby, PickChip id | not lobby.vibe.locked ->
     let
-      picked /\ effects = update (QR lobby { draft = "" }) (ToggleChip id)
+      picked /\ effects = update (InLobby lobby { draft = "" }) (ToggleChip id)
     in
       picked /\ (effects <> [ perform (leaveField "vibe-box") ])
-  QR lobby, OpenVibe | not lobby.vibe.locked && not lobby.vibeOpen ->
-    QR lobby { vibeOpen = true, draft = fromMaybe "" lobby.vibe.craving } /\ []
-  QR lobby, DraftCraving typed -> QR lobby { draft = typed } /\ []
-  QR lobby, SaveCraving | unsaved lobby ->
-    QR lobby { vibe = lobby.vibe { craving = tidy lobby.draft } }
+  InLobby lobby, OpenVibe | not lobby.vibe.locked && not lobby.vibeOpen ->
+    InLobby lobby { vibeOpen = true, draft = fromMaybe "" lobby.vibe.craving } /\ []
+  InLobby lobby, DraftCraving typed -> InLobby lobby { draft = typed } /\ []
+  InLobby lobby, SaveCraving | unsaved lobby ->
+    InLobby lobby { vibe = lobby.vibe { craving = tidy lobby.draft } }
       /\ [ setCraving lobby.session lobby.draft <#> savedVibe ]
-  QR _, CloseVibe ->
+  InLobby _, CloseVibe ->
     let
       saved /\ effects = update model SaveCraving
     in
       case saved of
-        QR l -> QR l { vibeOpen = false } /\ (effects <> [ perform (leaveField "vibe-box") ])
+        InLobby l -> InLobby l { vibeOpen = false } /\ (effects <> [ perform (leaveField "vibe-box") ])
         other -> other /\ effects
-  QR { link }, ShareInvite -> model /\ [ shareInvite (pure link) ]
-  QR lobby, LinkCopied ->
-    QR lobby { copied = true } /\ [ after copiedFor HideCopied ]
-  QR lobby, HideCopied -> QR lobby { copied = false } /\ []
-  QR lobby, ToggleQR -> QR lobby { bigQR = not lobby.bigQR } /\ []
+  InLobby { link }, ShareInvite -> model /\ [ shareInvite (pure link) ]
+  InLobby lobby, LinkCopied ->
+    InLobby lobby { copied = true } /\ [ after copiedFor HideCopied ]
+  InLobby lobby, HideCopied -> InLobby lobby { copied = false } /\ []
+  InLobby lobby, ToggleQR -> InLobby lobby { bigQR = not lobby.bigQR } /\ []
   -- Escape closes whatever is on top: the big QR code, the place lookup, then the vibe box
-  QR lobby, KeyPressed "Escape" | lobby.bigQR -> update model ToggleQR
-  QR lobby, KeyPressed "Escape" | isJust lobby.picker -> update model ClosePicker
-  QR lobby, KeyPressed "Escape" | lobby.vibeOpen -> update model CloseVibe
+  InLobby lobby, KeyPressed "Escape" | lobby.bigQR -> update model ToggleQR
+  InLobby lobby, KeyPressed "Escape" | isJust lobby.picker -> update model ClosePicker
+  InLobby lobby, KeyPressed "Escape" | lobby.vibeOpen -> update model CloseVibe
   -- Inviting more people from the session sheet once swiping
   Active { session } _, ShareInvite -> model /\ [ shareInvite (liftEffect (shareLink session)) ]
   Active swiper screen, LinkCopied ->
@@ -574,7 +574,7 @@ update model = case model, _ of
   -- the user's location. Without either the user still joins and gets the
   -- session's location. A craving still being typed is saved first, so the
   -- search uses it.
-  QR lobby@{ session, vibe }, StartSwiping -> model /\
+  InLobby lobby@{ session, vibe }, StartSwiping -> model /\
     [ do
         when (unsaved lobby) $ void $ setCraving session lobby.draft
         located <- maybe geolocation (pure <<< Right <<< locOf) vibe.place
@@ -601,7 +601,7 @@ update model = case model, _ of
     Loading /\ [ Just <<< Started session user <$> geolocation ]
 
   -- Choosing where the group is eating, from the lobby or when there's no location
-  QR lobby, OpenPicker | not lobby.vibe.locked -> QR lobby { picker = Just newPicker } /\ []
+  InLobby lobby, OpenPicker | not lobby.vibe.locked -> InLobby lobby { picker = Just newPicker } /\ []
   NeedLocation n, OpenPicker -> NeedLocation n { picker = Just newPicker } /\ []
   _, ClosePicker -> withPicker model (const Nothing) /\ []
   _, PlaceQuery q -> withPicker model (map _ { query = q }) /\ []
@@ -613,14 +613,14 @@ update model = case model, _ of
     _ -> model /\ []
   _, PlacesFound found ->
     withPicker model (map \p -> either (\e -> p { searching = false, problem = Just e }) (\fs -> p { searching = false, results = Just fs }) found) /\ []
-  QR lobby, ChoosePlace f | not lobby.vibe.locked ->
+  InLobby lobby, ChoosePlace f | not lobby.vibe.locked ->
     let
       place = toPlace f
     in
-      QR lobby { picker = Nothing, vibe = lobby.vibe { place = Just place } }
+      InLobby lobby { picker = Nothing, vibe = lobby.vibe { place = Just place } }
         /\ [ setPlace lobby.session (Just place) <#> savedVibe ]
-  QR lobby, ClearPlace | not lobby.vibe.locked ->
-    QR lobby { picker = Nothing, vibe = lobby.vibe { place = Nothing } }
+  InLobby lobby, ClearPlace | not lobby.vibe.locked ->
+    InLobby lobby { picker = Nothing, vibe = lobby.vibe { place = Nothing } }
       /\ [ setPlace lobby.session Nothing <#> savedVibe ]
   -- Nobody has a location yet, so the session isn't locked and this sticks
   NeedLocation { session, user }, ChoosePlace f ->
