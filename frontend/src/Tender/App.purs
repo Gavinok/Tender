@@ -1,3 +1,16 @@
+-- | The app follows the Elm architecture (through Flame): `view` draws the
+-- | model, the user and the server send messages, and `update` returns the
+-- | next model and effects that send more messages. Where things live:
+-- |
+-- | - `Tender.Model`: the model, each screen's state, and pure functions on them
+-- | - `Tender.Message`: every message, grouped by where it happens
+-- | - `Tender.App` (here): `update` for messages that apply anywhere (errors,
+-- |   keys, joining, the place lookup), handing the rest to
+-- |   - `Tender.App.Lobby`: choosing the vibe and the place, inviting, starting
+-- |   - `Tender.App.Session`: swiping, undo, matches, who's here, sheets
+-- | - `Tender.Effects`: the effects `update` returns, and how long they wait
+-- | - `Tender.View` and `Tender.View.*`: what each model looks like
+-- | - `Tender.Api`, `Tender.Browser`: the server and the browser
 module Tender.App
   ( init
   , keyMessage
