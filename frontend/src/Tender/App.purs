@@ -69,6 +69,8 @@ type Swiper =
   , showMatches :: Boolean
   -- | Whether the sheet with who's here, the vibe and the invite is open
   , showSession :: Boolean
+  -- | The invite link while its QR code is shown full screen over the session sheet
+  , qr :: Maybe Url
   -- | Show that the invite link was just copied
   , copied :: Boolean
   -- | Whether they closed the warning that their location wasn't found
@@ -240,6 +242,8 @@ data Message
   -- | The toast has slid away
   | ToastGone RestaurantId
   | ToggleQR
+  -- | Show the QR code for this invite link while swiping
+  | ShowQR Url
   -- | Stop pointing out that the place changed
   | PlaceSeen
   | DismissWarning
@@ -469,6 +473,12 @@ update model = case model, _ of
   Active swiper screen, LinkCopied ->
     Active swiper { copied = true } screen /\ [ delay (Milliseconds 2000.0) $> Just HideCopied ]
   Active swiper screen, HideCopied -> Active swiper { copied = false } screen /\ []
+  -- Or showing the QR code to someone at the table. It covers the session
+  -- sheet, which is back once the code is closed.
+  Active swiper screen, ToggleQR
+    | isJust swiper.qr -> Active swiper { qr = Nothing } screen /\ []
+    | otherwise -> model /\ [ liftEffect (shareLink swiper.session) <#> Just <<< ShowQR ]
+  Active swiper screen, ShowQR link -> Active swiper { qr = Just link } screen /\ []
 
   -- Without a location the user can still join, and gets the session's
   -- With a place chosen, nobody needs their location
@@ -489,7 +499,7 @@ update model = case model, _ of
       -- Only reached when nobody else in the session has a location either
       noLocation problem e = LocationFailed session user problem (errorText e)
     in
-      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing } Fetching
+      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, qr: Nothing, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing } Fetching
         /\
           [ Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
           -- Soon after the search, so the server knows what the user was shown
@@ -612,6 +622,7 @@ update model = case model, _ of
   -- Escape closes whichever dialog is on top
   Active _ (Matched _), KeyPressed "Escape" -> update model Continue
   Active swiper _, KeyPressed "Escape" | swiper.showMatches -> update model ToggleMatches
+  Active swiper _, KeyPressed "Escape" | isJust swiper.qr -> update model ToggleQR
   Active swiper _, KeyPressed "Escape" | swiper.showSession -> update model ToggleSession
   Active swiper (Swiping _), KeyPressed "Escape" | swiper.detailsOpen -> update model ToggleDetails
   -- Taking back the newest swipe. Not optimistic: the card comes back once
@@ -689,7 +700,7 @@ update model = case model, _ of
   Active swiper screen, ToastGone id | map (\t -> t.match.id) swiper.toast == Just id ->
     Active swiper { toast = Nothing } screen /\ []
   Active swiper screen, ToggleSession ->
-    Active swiper { showSession = not swiper.showSession } screen /\ []
+    Active swiper { showSession = not swiper.showSession, qr = Nothing } screen /\ []
   Active swiper screen, DismissWarning ->
     Active swiper { warningDismissed = true } screen /\ []
 

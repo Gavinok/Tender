@@ -6,7 +6,7 @@ import Data.Foldable (fold, foldMap)
 
 import Data.Array (elem, head, length, null)
 import Data.Int (round)
-import Data.Maybe (Maybe(..), isNothing)
+import Data.Maybe (Maybe(..), isNothing, maybe)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
@@ -20,7 +20,7 @@ import Tender.View.PlacePicker (placePicker)
 import Tender.View.Presence (presenceStrip, sessionButton, waitingOn)
 import Tender.View.Sheet (sheet)
 import Tender.View.Button (Variant(..), button)
-import Tender.View.Lobby (lobby)
+import Tender.View.Lobby (bigCode, lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
 import Tender.View.States (cardSkeleton, needLocation, outOfRestaurants, problem, setting)
 
@@ -64,9 +64,13 @@ sessionSheet swiper =
         [ presenceStrip swiper.people
         , vibeLine swiper.ceiling swiper.vibe swiper.craving
         , reach swiper
+        -- The code for someone at the table, the link for anyone else
         , sheetSection "Invite"
-            [ if swiper.copied then button Secondary (Just Check) "Link copied!" ShareInvite
-              else button Secondary (Just Share) "Share invite" ShareInvite
+            [ HE.div [ HA.class' "flex flex-col gap-3" ]
+                [ button Secondary (Just QrCode) "Show QR code" ToggleQR
+                , if swiper.copied then button Secondary (Just Check) "Link copied!" ShareInvite
+                  else button Secondary (Just Share) "Share invite" ShareInvite
+                ]
             ]
         , HE.div [ HA.class' "border-t-2 border-ink/10 pt-4" ]
             [ button Secondary (Just Plus) "Start a new session" NewSession ]
@@ -170,7 +174,7 @@ view (Active swiper screen) =
         ]
       <> foldMap (\t -> [ HE.div_ [ toast t { open: ToggleMatches, dismiss: HideToast t.match.id } ] ]) swiper.toast
       <> (if swiper.showMatches then [ matchesSheet swiper.matches ToggleMatches ] else [])
-      <> (if swiper.showSession then [ sessionSheet swiper ] else [])
+      <> (if swiper.showSession then [ maybe (sessionSheet swiper) (\link -> bigCode link ToggleQR) swiper.qr ] else [])
       <> case screen of
         Swiping r | swiper.detailsOpen -> [ detailsSheet swiper.vibe ToggleDetails r ]
         _ -> []

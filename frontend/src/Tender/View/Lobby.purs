@@ -1,4 +1,4 @@
-module Tender.View.Lobby (lobby) where
+module Tender.View.Lobby (lobby, bigCode) where
 
 import Prelude
 

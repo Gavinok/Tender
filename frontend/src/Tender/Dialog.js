@@ -54,8 +54,11 @@ export const watch = () => {
 
   new MutationObserver(() => {
     const dialog = openDialog();
-    if (dialog !== null && shown === null) {
-      opener = document.activeElement;
+    // Also when one dialog takes another's place, e.g. the QR code over the session sheet
+    if (dialog !== null && dialog !== shown) {
+      if (shown === null) {
+        opener = document.activeElement;
+      }
       moveInto(dialog);
     } else if (dialog === null && shown !== null && opener instanceof HTMLElement && opener.isConnected) {
       opener.focus();

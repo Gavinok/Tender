@@ -52,7 +52,7 @@ bare :: String -> Restaurant
 bare id = (restaurant id) { url = Nothing, rating = Nothing, photos = [], summary = Nothing, reviews = [], confirmed = [] }
 
 swiper :: Swiper
-swiper = { session: SessionId "s", user: UserId "u", loc: Just here, radius: 5000.0, maxRadius: 50000.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing }
+swiper = { session: SessionId "s", user: UserId "u", loc: Just here, radius: 5000.0, maxRadius: 50000.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, qr: Nothing, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing }
 
 here :: { latitude :: Number, longitude :: Number }
 here = { latitude: 1.0, longitude: 2.0 }
@@ -203,6 +203,14 @@ main = runSpecAndExitProcess [ consoleReporter ] do
         `shouldEqual` Tuple (Active swiper { showSession = true } (Swiping (restaurant "a"))) 0
       step (Active swiper { showSession = true } (Swiping (restaurant "a"))) ToggleSession
         `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 0
+
+    it "shows the QR code over the session sheet, and Escape goes back to the sheet" do
+      let withSheet = Active swiper { showSession = true } (Swiping (restaurant "a"))
+      step withSheet ToggleQR `shouldEqual` Tuple withSheet 1
+      step withSheet (ShowQR "https://example.com/s")
+        `shouldEqual` Tuple (Active swiper { showSession = true, qr = Just "https://example.com/s" } (Swiping (restaurant "a"))) 0
+      fst (step (Active swiper { showSession = true, qr = Just "https://example.com/s" } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
+        `shouldEqual` withSheet
 
     it "doesn't swipe with the arrow keys from behind a sheet" do
       step (Active swiper { showSession = true } (Swiping (restaurant "a"))) (KeyPressed "ArrowRight")
@@ -493,6 +501,8 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       renders (Active swiper { showMatches = true } (Swiping (restaurant "a"))) "role=\"dialog\" aria-modal=\"true\" aria-label=\"0 matches\""
       renders (Active swiper { showMatches = true } (Swiping (restaurant "a"))) "h-11 w-11 place-items-center rounded-lg text-ink/60 hover:bg-ink/5\" aria-label=\"Close\""
     it "says how far the search reached and offers to widen it in the session sheet" do
+      renders (Active swiper { showSession = true } (Swiping (restaurant "a"))) "Show QR code"
+      renders (Active swiper { showSession = true, qr = Just "https://example.com/s" } (Swiping (restaurant "a"))) "QR code to join this session"
       renders (Active swiper { showSession = true } (Swiping (restaurant "a"))) "Within 5 km"
       renders (Active swiper { showSession = true } (Swiping (restaurant "a"))) "Search further (up to 10 km)"
       rendersNot (Active swiper (Swiping (restaurant "a"))) "Within 5 km"
