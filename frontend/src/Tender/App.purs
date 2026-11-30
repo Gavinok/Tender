@@ -375,6 +375,14 @@ errorText = case _ of
 orFail :: ∀ a. (a -> Message) -> Either ApiError a -> Message
 orFail = either failed
 
+-- | Share the invite link, or copy it where the browser can't share, and
+-- | say so when it was copied
+shareInvite :: Aff Url -> Aff (Maybe Message)
+shareInvite link =
+  attempt (link >>= shareOrCopy) <#> case _ of
+    Right Copied -> Just LinkCopied
+    _ -> Nothing
+
 -- | Fly the card in front off to its side and send the decision on it
 swipeCard :: Swiper -> Restaurant -> Boolean -> Updated
 swipeCard swiper r liked =
@@ -497,11 +505,7 @@ update model = case model, _ of
       case saved of
         QR l -> QR l { vibeOpen = false } /\ (effects <> [ perform (leaveField "vibe-box") ])
         other -> other /\ effects
-  QR { link }, ShareInvite -> model /\
-    [ attempt (shareOrCopy link) <#> case _ of
-        Right Copied -> Just LinkCopied
-        _ -> Nothing
-    ]
+  QR { link }, ShareInvite -> model /\ [ shareInvite (pure link) ]
   QR lobby, LinkCopied ->
     QR lobby { copied = true } /\ [ after copiedFor HideCopied ]
   QR lobby, HideCopied -> QR lobby { copied = false } /\ []
@@ -511,11 +515,7 @@ update model = case model, _ of
   QR lobby, KeyPressed "Escape" | isJust lobby.picker -> update model ClosePicker
   QR lobby, KeyPressed "Escape" | lobby.vibeOpen -> update model CloseVibe
   -- Inviting more people from the session sheet once swiping
-  Active { session } _, ShareInvite -> model /\
-    [ attempt (liftEffect (shareLink session) >>= shareOrCopy) <#> case _ of
-        Right Copied -> Just LinkCopied
-        _ -> Nothing
-    ]
+  Active { session } _, ShareInvite -> model /\ [ shareInvite (liftEffect (shareLink session)) ]
   Active swiper screen, LinkCopied ->
     Active swiper { copied = true } screen /\ [ after copiedFor HideCopied ]
   Active swiper screen, HideCopied -> Active swiper { copied = false } screen /\ []
