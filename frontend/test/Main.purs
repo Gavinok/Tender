@@ -58,7 +58,7 @@ here :: { latitude :: Number, longitude :: Number }
 here = { latitude: 1.0, longitude: 2.0 }
 
 lobbyAt :: Lobby
-lobbyAt = { session: SessionId "s", link: "http://example.com/s", copied: false, vibe: { chips: [], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" }
+lobbyAt = { session: SessionId "s", link: "http://example.com/s", copied: false, vibe: { chips: [], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" }
 
 patio :: Chip
 patio = { id: "patio", label: "☀️ Patio" }
@@ -384,16 +384,16 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       step (QR lobbyAt { vibe { locked = true } }) (SetCeiling (Just 30)) `shouldEqual` Tuple (QR lobbyAt { vibe { locked = true } }) 0
 
     it "toggles a vibe chip and saves it" do
-      step (QR lobbyAt) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }) 1
-      step (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt) 1
+      step (QR lobbyAt) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) 1
+      step (QR lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) (ToggleChip "patio") `shouldEqual` Tuple (QR lobbyAt) 1
 
     it "doesn't change chips once swiping has started" do
-      let locked = lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: true, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }
+      let locked = lobbyAt { vibe = { chips: [ "patio" ], choices: [ patio, veggie ], locked: true, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }
       step (QR locked) (ToggleChip "drinks") `shouldEqual` Tuple (QR locked) 0
 
     it "shows the vibe others picked and checks again later" do
-      step (QR lobbyAt) (VibePolled { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] })
-        `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 20, 30, 40, 60 ] } }) 1
+      step (QR lobbyAt) (VibePolled { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] })
+        `shouldEqual` Tuple (QR lobbyAt { vibe = { chips: [ "drinks" ], choices: [ patio, veggie ], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [ 10, 20, 30, 40, 60 ] } }) 1
 
     it "stops checking the vibe once swiping" do
       step (Active swiper Fetching) PollVibe `shouldEqual` Tuple (Active swiper Fetching) 0

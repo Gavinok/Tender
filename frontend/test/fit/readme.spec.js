@@ -11,11 +11,12 @@ import { expect, test } from "@playwright/test";
 
 // Playwright runs from frontend/, where make screenshots is
 const OUTPUT = path.resolve("../docs/screenshots.jpg");
-const TWEMOJI = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@v16.0.1/assets/svg";
+const TWEMOJI =
+  "https://cdn.jsdelivr.net/gh/jdecked/twemoji@v16.0.1/assets/svg";
 const OK = 200;
 // The price ceilings the backend offers, in dollars a person
 // eslint-disable-next-line no-magic-numbers -- the amounts themselves
-const CEILINGS = [20, 30, 40, 60];
+const CEILINGS = [10, 20, 30, 40, 60];
 const PHONE = { width: 390, height: 844 };
 const SHARP = 2;
 const GAP = 16;
@@ -50,7 +51,9 @@ const restaurant = (place) => ({
   price: place.price,
   category: place.category,
   moreCategories: [],
-  photos: [`${place.emoji}/${place.from}/${place.to}`, "x", "y"].map((name) => ({ name, url: null, author: { name: place.credit, uri: null } })),
+  photos: [`${place.emoji}/${place.from}/${place.to}`, "x", "y"].map(
+    (name) => ({ name, url: null, author: { name: place.credit, uri: null } }),
+  ),
   summary: { text: place.summary, disclosure: null },
   reviews: [],
   confirmed: ["patio", "drinks"],
@@ -60,25 +63,74 @@ const restaurant = (place) => ({
 });
 
 const restaurants = [
-  restaurant({ id: "pho", name: "Pho Real", category: "Vietnamese Restaurant", emoji: "1f35c", from: "#ffd59e", to: "#f08a5d", summary: "Cozy noodle bar with a sunny patio, known for its slow-simmered pho and late-night bowls.", distance: 650, price: "$$", rating: 4.6, credit: "Sam Chen" }),
-  restaurant({ id: "taco", name: "Taco Time Machine", category: "Mexican Restaurant", emoji: "1f32e", from: "#fff3a8", to: "#9be38f", summary: "Street tacos and agua fresca on a string-lit patio.", distance: 1200, price: "$", rating: 4.4, credit: "Lee" }),
+  restaurant({
+    id: "pho",
+    name: "Pho Real",
+    category: "Vietnamese Restaurant",
+    emoji: "1f35c",
+    from: "#ffd59e",
+    to: "#f08a5d",
+    summary:
+      "Cozy noodle bar with a sunny patio, known for its slow-simmered pho and late-night bowls.",
+    distance: 650,
+    price: "$$",
+    rating: 4.6,
+    credit: "Sam Chen",
+  }),
+  restaurant({
+    id: "taco",
+    name: "Taco Time Machine",
+    category: "Mexican Restaurant",
+    emoji: "1f32e",
+    from: "#fff3a8",
+    to: "#9be38f",
+    summary: "Street tacos and agua fresca on a string-lit patio.",
+    distance: 1200,
+    price: "$",
+    rating: 4.4,
+    credit: "Lee",
+  }),
 ];
 
 /** @type {readonly (readonly [string, unknown])[]} */
 const answers = [
   ["/api/newsession", "00000000-0000-0000-0000-000000000001"],
   ["/api/addtosession", "00000000-0000-0000-0000-000000000002"],
-  ["/api/vibe", { chips: chosen.map((chip) => chip.id), choices: vibe, locked: false, place: null, craving: "pho", ceiling: 30, ceilings: CEILINGS }],
-  ["/api/presence", {
-    matches: [],
-    next: AN_HOUR,
-    people: [
-      { you: true, status: "swiping", swiped: 4, left: 16 },
-      { you: false, status: "swiping", swiped: 11, left: 9 },
-      { you: false, status: "done", swiped: 20, left: 0 },
-    ],
-  }],
-  ["/api/restaurants", { restaurants, othersLiked: ["pho"], vibe: chosen, craving: "pho", radius: 5000, maxRadius: 50_000 }],
+  [
+    "/api/vibe",
+    {
+      chips: chosen.map((chip) => chip.id),
+      choices: vibe,
+      locked: false,
+      place: null,
+      craving: "pho",
+      ceiling: 30,
+      ceilings: CEILINGS,
+    },
+  ],
+  [
+    "/api/presence",
+    {
+      matches: [],
+      next: AN_HOUR,
+      people: [
+        { you: true, status: "swiping", swiped: 4, left: 16 },
+        { you: false, status: "swiping", swiped: 11, left: 9 },
+        { you: false, status: "done", swiped: 20, left: 0 },
+      ],
+    },
+  ],
+  [
+    "/api/restaurants",
+    {
+      restaurants,
+      othersLiked: ["pho"],
+      vibe: chosen,
+      craving: "pho",
+      radius: 5000,
+      maxRadius: 50_000,
+    },
+  ],
 ];
 
 /**
@@ -87,7 +139,10 @@ const answers = [
  * @returns {Promise<string>}
  */
 const photo = async (name) => {
-  const [emoji = "1f37d", from = "#ffd59e", to = "#f08a5d"] = name.split("/", PANES);
+  const [emoji = "1f37d", from = "#ffd59e", to = "#f08a5d"] = name.split(
+    "/",
+    PANES,
+  );
   const response = await fetch(`${TWEMOJI}/${emoji}.svg`);
   const art = await response.text();
   const inner = art.slice(art.indexOf(">") + 1, art.lastIndexOf("</svg>"));
@@ -102,7 +157,13 @@ const photo = async (name) => {
 const matched = (route) => {
   /** @type {unknown} */
   const swipe = route.request().postDataJSON();
-  return typeof swipe === "object" && swipe !== null && "liked" in swipe && swipe.liked === true && "restaurant" in swipe ? [swipe.restaurant] : [];
+  return typeof swipe === "object" &&
+    swipe !== null &&
+    "liked" in swipe &&
+    swipe.liked === true &&
+    "restaurant" in swipe
+    ? [swipe.restaurant]
+    : [];
 };
 
 /**
@@ -113,15 +174,31 @@ const matched = (route) => {
 const answer = async (route) => {
   const url = new URL(route.request().url());
   if (url.pathname.startsWith("/api/photo")) {
-    await route.fulfill({ status: OK, contentType: "image/svg+xml", body: await photo(url.searchParams.get("name") ?? "") });
+    await route.fulfill({
+      status: OK,
+      contentType: "image/svg+xml",
+      body: await photo(url.searchParams.get("name") ?? ""),
+    });
     return;
   }
   if (url.pathname.startsWith("/api/decision")) {
-    await route.fulfill({ status: OK, contentType: "application/json", body: JSON.stringify({ matches: matched(route), othersLiked: [], people: [] }) });
+    await route.fulfill({
+      status: OK,
+      contentType: "application/json",
+      body: JSON.stringify({
+        matches: matched(route),
+        othersLiked: [],
+        people: [],
+      }),
+    });
     return;
   }
   const known = answers.find(([prefix]) => url.pathname.startsWith(prefix));
-  await route.fulfill({ status: OK, contentType: "application/json", body: JSON.stringify(known?.[1] ?? {}) });
+  await route.fulfill({
+    status: OK,
+    contentType: "application/json",
+    body: JSON.stringify(known?.[1] ?? {}),
+  });
 };
 
 /**
@@ -138,10 +215,20 @@ const shot = async (page) => {
 // Somewhere in Victoria, so there's no location warning
 const HERE = { latitude: 48.4284, longitude: -123.3656 };
 
-test.use({ viewport: PHONE, deviceScaleFactor: SHARP, hasTouch: true, isMobile: true, geolocation: HERE, permissions: ["geolocation"] });
+test.use({
+  viewport: PHONE,
+  deviceScaleFactor: SHARP,
+  hasTouch: true,
+  isMobile: true,
+  geolocation: HERE,
+  permissions: ["geolocation"],
+});
 
 test("the README's screenshots", async ({ browser, page }) => {
-  test.skip(process.env["README_SHOTS"] === undefined, "Only with make screenshots");
+  test.skip(
+    process.env["README_SHOTS"] === undefined,
+    "Only with make screenshots",
+  );
   await page.route("**/api/**", answer);
   await page.goto("/");
   await page.getByRole("button", { name: "Start swiping" }).waitFor();
@@ -155,8 +242,24 @@ test("the README's screenshots", async ({ browser, page }) => {
   const match = await shot(page);
 
   // The three side by side, at the phone's size
-  const sheet = await browser.newPage({ viewport: { width: (PHONE.width + GAP) * PANES + GAP, height: PHONE.height + GAP * 2 }, deviceScaleFactor: 1 });
-  await sheet.setContent(`<body style="margin:0;padding:${String(GAP)}px;display:flex;gap:${String(GAP)}px;background:#ffe4ef">${
-    [lobby, card, match].map((screen) => `<img src="${screen}" width="${String(PHONE.width)}" style="border-radius:24px;box-shadow:0 0 0 2px #14122b">`).join("")}</body>`);
+  const sheet = await browser.newPage({
+    viewport: {
+      width: (PHONE.width + GAP) * PANES + GAP,
+      height: PHONE.height + GAP * 2,
+    },
+    deviceScaleFactor: 1,
+  });
+  await sheet.setContent(
+    `<body style="margin:0;padding:${String(GAP)}px;display:flex;gap:${String(GAP)}px;background:#ffe4ef">${[
+      lobby,
+      card,
+      match,
+    ]
+      .map(
+        (screen) =>
+          `<img src="${screen}" width="${String(PHONE.width)}" style="border-radius:24px;box-shadow:0 0 0 2px #14122b">`,
+      )
+      .join("")}</body>`,
+  );
   await sheet.screenshot({ path: OUTPUT, type: "jpeg", quality: QUALITY });
 });

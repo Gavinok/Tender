@@ -62,7 +62,7 @@ spec = describe "contract with the backend" do
       map (map _.label <<< take 1 <<< _.choices) lobbies `shouldEqual` [ [ "☀️ Patio" ], [ "☀️ Patio" ] ]
       -- The price ceiling, and the amounts on offer
       map _.ceiling lobbies `shouldEqual` [ Nothing, Just 30 ]
-      map _.ceilings lobbies `shouldEqual` [ [ 20, 30, 40, 60 ], [ 20, 30, 40, 60 ] ]
+      map _.ceilings lobbies `shouldEqual` [ [ 10, 20, 30, 40, 60 ], [ 10, 20, 30, 40, 60 ] ]
     decodes "places-response" \(found :: Array Found) ->
       map _.address found `shouldEqual` [ "Fernwood, Victoria, BC, Canada" ]
     decodes "error-response" \(e :: ErrorResponse) ->

@@ -9,7 +9,7 @@ import unicorn from "eslint-plugin-unicorn";
 // Node in test/ and the tool configs. As strict as ESLint gets: type-aware
 // rules from typescript-eslint, plus unicorn and regexp.
 export default defineConfig(
-  { ignores: ["output/**", "dist/**", "assets/app.js", ".spago/**", ".parcel-cache/**", "node_modules/**"] },
+  { ignores: ["output/**", "dist/**", "assets/app.js", ".spago/**", ".psci_modules/**", ".parcel-cache/**", "node_modules/**"] },
   js.configs.all,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,

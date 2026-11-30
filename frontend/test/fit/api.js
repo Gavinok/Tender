@@ -8,7 +8,7 @@
 const OK = 200;
 // The price ceilings the backend offers, in dollars a person
 // eslint-disable-next-line no-magic-numbers -- the amounts themselves
-const CEILINGS = [20, 30, 40, 60];
+const CEILINGS = [10, 20, 30, 40, 60];
 const UNAVAILABLE = 503;
 const RESTAURANTS = 5;
 const AN_HOUR = 3600;
@@ -26,7 +26,9 @@ const vibe = [
   { id: "open-now", label: "🕐 Open now" },
 ];
 
-const chosen = vibe.filter((chip) => ["patio", "veggie", "drinks"].includes(chip.id));
+const chosen = vibe.filter((chip) =>
+  ["patio", "veggie", "drinks"].includes(chip.id),
+);
 
 /**
  * A restaurant with every detail filled in, and a long name
@@ -41,41 +43,75 @@ const restaurant = (index) => ({
   price: "$$",
   category: "Vietnamese Restaurant",
   moreCategories: ["Bar", "Noodle shop"],
-  photos: Array.from({ length: PHOTOS }, (_, photo) => ({ name: `places/p/photos/${String(photo)}`, url: null, author: { name: "Sam", uri: null } })),
-  summary: { text: "Bright noodle spot known for its slow-simmered broth and generous portions, with a busy patio in summer.", disclosure: "Summarized with Gemini" },
-  reviews: [{ author: { name: "Kai", uri: null }, rating: 5, text: "Rich broth, fast service.", when: "a month ago" }],
+  photos: Array.from({ length: PHOTOS }, (_, photo) => ({
+    name: `places/p/photos/${String(photo)}`,
+    url: null,
+    author: { name: "Sam", uri: null },
+  })),
+  summary: {
+    text: "Bright noodle spot known for its slow-simmered broth and generous portions, with a busy patio in summer.",
+    disclosure: "Summarized with Gemini",
+  },
+  reviews: [
+    {
+      author: { name: "Kai", uri: null },
+      rating: 5,
+      text: "Rich broth, fast service.",
+      when: "a month ago",
+    },
+  ],
   confirmed: ["patio", "veggie"],
   address: "1234 Government St",
   openNow: true,
   distance: 850,
 });
 
-const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#c79a6b"/></svg>';
+const PHOTO =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#c79a6b"/></svg>';
 
 /** @type {readonly (readonly [string, unknown])[]} */
 const answers = [
   ["/api/newsession", "00000000-0000-0000-0000-000000000001"],
   ["/api/addtosession", "00000000-0000-0000-0000-000000000002"],
-  ["/api/vibe", { chips: chosen.map((chip) => chip.id), choices: vibe, locked: false, place: { name: "Downtown Victoria", latitude: 48.43, longitude: -123.37 }, craving: "spicy ramen", ceiling: 30, ceilings: CEILINGS }],
-  ["/api/presence", {
-    matches: [],
-    next: AN_HOUR,
-    people: [
-      { you: true, status: "swiping", swiped: 3, left: 17 },
-      { you: false, status: "swiping", swiped: 8, left: 12 },
-      { you: false, status: "done", swiped: 20, left: 0 },
-      { you: false, status: "away", swiped: 2, left: 18 },
-    ],
-  }],
-  ["/api/restaurants", {
-    restaurants: Array.from({ length: RESTAURANTS }, (_, index) => restaurant(index)),
-    othersLiked: [],
-    vibe: chosen,
-    craving: "spicy ramen",
-    ceiling: 30,
-    radius: 5000,
-    maxRadius: 50_000,
-  }],
+  [
+    "/api/vibe",
+    {
+      chips: chosen.map((chip) => chip.id),
+      choices: vibe,
+      locked: false,
+      place: { name: "Downtown Victoria", latitude: 48.43, longitude: -123.37 },
+      craving: "spicy ramen",
+      ceiling: 30,
+      ceilings: CEILINGS,
+    },
+  ],
+  [
+    "/api/presence",
+    {
+      matches: [],
+      next: AN_HOUR,
+      people: [
+        { you: true, status: "swiping", swiped: 3, left: 17 },
+        { you: false, status: "swiping", swiped: 8, left: 12 },
+        { you: false, status: "done", swiped: 20, left: 0 },
+        { you: false, status: "away", swiped: 2, left: 18 },
+      ],
+    },
+  ],
+  [
+    "/api/restaurants",
+    {
+      restaurants: Array.from({ length: RESTAURANTS }, (_, index) =>
+        restaurant(index),
+      ),
+      othersLiked: [],
+      vibe: chosen,
+      craving: "spicy ramen",
+      ceiling: 30,
+      radius: 5000,
+      maxRadius: 50_000,
+    },
+  ],
 ];
 
 /**
@@ -86,14 +122,28 @@ const answers = [
 const answer = async (route) => {
   const { pathname } = new URL(route.request().url());
   if (pathname.startsWith("/api/photo")) {
-    await route.fulfill({ status: OK, contentType: "image/svg+xml", body: PHOTO });
+    await route.fulfill({
+      status: OK,
+      contentType: "image/svg+xml",
+      body: PHOTO,
+    });
     return;
   }
   const known = answers.find(([prefix]) => pathname.startsWith(prefix));
   // Anything else, such as a swipe, can't be sent, so the offline notice shows
-  await route.fulfill(known === undefined
-    ? { status: UNAVAILABLE, contentType: "application/json", body: JSON.stringify({ error: "Try again" }) }
-    : { status: OK, contentType: "application/json", body: JSON.stringify(known[1]) });
+  await route.fulfill(
+    known === undefined
+      ? {
+          status: UNAVAILABLE,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Try again" }),
+        }
+      : {
+          status: OK,
+          contentType: "application/json",
+          body: JSON.stringify(known[1]),
+        },
+  );
 };
 
 /**
