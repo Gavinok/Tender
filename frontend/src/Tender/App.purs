@@ -479,6 +479,28 @@ newSwiper session user loc =
   , returned: Nothing
   }
 
+-- | What a key does, if anything. Escape closes whatever is on top: in the
+-- | lobby the big QR code, then the place lookup, then the vibe box; while
+-- | swiping the match screen, then a sheet. Undo and the arrow keys don't
+-- | reach past an open sheet.
+keyMessage :: Model -> String -> Maybe Message
+keyMessage model key = case model, key of
+  InLobby lobby, "Escape"
+    | lobby.bigQR -> Just ToggleQR
+    | isJust lobby.picker -> Just ClosePicker
+    | lobby.vibeOpen -> Just CloseVibe
+  Active _ (Matched _), "Escape" -> Just Continue
+  Active swiper screen, "Escape"
+    | swiper.showMatches -> Just ToggleMatches
+    | swiper.showSession -> Just ToggleSession
+    | swiper.detailsOpen, Swiping _ <- screen -> Just ToggleDetails
+  Active swiper _, _ | sheetOpen swiper -> Nothing
+  Active _ _, "Backspace" -> Just Undo
+  Active _ _, "z" -> Just Undo
+  Active _ (Swiping _), "ArrowRight" -> Just Like
+  Active _ (Swiping _), "ArrowLeft" -> Just Dislike
+  _, _ -> Nothing
+
 -- | Initial state of the app
 init :: Model
 init = Loading
@@ -487,6 +509,7 @@ init = Loading
 update :: Update Model Message
 update model = case model, _ of
   _, FailedToLoad e -> ServerError e /\ []
+  _, KeyPressed key -> maybe (model /\ []) (update model) (keyMessage model key)
   _, Retry -> model /\ [ perform reload ]
   _, NewSession -> model /\
     [ liftEffect do
@@ -560,10 +583,6 @@ update model = case model, _ of
     InLobby lobby { copied = true } /\ [ after copiedFor HideCopied ]
   InLobby lobby, HideCopied -> InLobby lobby { copied = false } /\ []
   InLobby lobby, ToggleQR -> InLobby lobby { bigQR = not lobby.bigQR } /\ []
-  -- Escape closes whatever is on top: the big QR code, the place lookup, then the vibe box
-  InLobby lobby, KeyPressed "Escape" | lobby.bigQR -> update model ToggleQR
-  InLobby lobby, KeyPressed "Escape" | isJust lobby.picker -> update model ClosePicker
-  InLobby lobby, KeyPressed "Escape" | lobby.vibeOpen -> update model CloseVibe
   -- Inviting more people from the session sheet once swiping
   Active { session } _, ShareInvite -> model /\ [ shareInvite (liftEffect (shareLink session)) ]
   Active swiper screen, LinkCopied ->
@@ -701,11 +720,6 @@ update model = case model, _ of
     Active swiper { detailsOpen = not swiper.detailsOpen } (Swiping r) /\ []
   Active swiper (Swiping r), PreviousPhoto ->
     Active swiper { photo = max 0 (swiper.photo - 1) } (Swiping r) /\ []
-  -- Escape closes whichever dialog is on top
-  Active _ (Matched _), KeyPressed "Escape" -> update model Continue
-  Active swiper _, KeyPressed "Escape" | swiper.showMatches -> update model ToggleMatches
-  Active swiper _, KeyPressed "Escape" | swiper.showSession -> update model ToggleSession
-  Active swiper (Swiping _), KeyPressed "Escape" | swiper.detailsOpen -> update model ToggleDetails
   -- Taking back the newest swipe. Not optimistic: the card comes back once
   -- the server has forgotten the decision.
   Active swiper screen, Undo | canUndo swiper screen -> case head swiper.history of
@@ -744,10 +758,6 @@ update model = case model, _ of
         Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ perform vibrate, after toastFor (HideToast m.id) ]
         Nothing -> Active next screen /\ []
   Active swiper screen, Undid _ Nothing -> Active swiper { waiting = false } screen /\ []
-  Active swiper _, KeyPressed key | key == "Backspace" || key == "z", not (sheetOpen swiper) -> update model Undo
-  -- Arrow keys swipe, but not from behind an open sheet
-  Active swiper (Swiping _), KeyPressed "ArrowRight" | not (sheetOpen swiper) -> update model Like
-  Active swiper (Swiping _), KeyPressed "ArrowLeft" | not (sheetOpen swiper) -> update model Dislike
 
   Active swiper (Matched _), Continue -> advance swiper
 
