@@ -4,8 +4,8 @@ import Prelude
 
 import Data.Foldable (fold, foldMap)
 
-import Data.Array (elem, head, length, null)
-import Data.Maybe (Maybe(..), isNothing)
+import Data.Array (elem, head, length)
+import Data.Maybe (Maybe(..))
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
@@ -13,12 +13,12 @@ import Tender.Message (Message(..))
 import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo)
 import Tender.Types (Found, photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
-import Tender.View.Icon (Icon(..), icon)
 import Tender.View.Layout (page)
 import Tender.View.PlacePicker (placePicker)
 import Tender.View.Presence (sessionButton, waitingOn)
 import Tender.View.Lobby (lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
+import Tender.View.Notice (broughtBack, notice)
 import Tender.View.Session (searchFurther, sessionSheet)
 import Tender.View.States (cardSkeleton, needLocation, outOfRestaurants, problem, setting)
 
@@ -33,35 +33,6 @@ undoLabel swiper = case head swiper.history of
     | swipe.matched -> "Can't undo a match on " <> swipe.restaurant.name
     | otherwise -> fold [ "Undo ", if swipe.liked then "like" else "nope", " on ", swipe.restaurant.name ]
   Nothing -> "Nothing to undo"
-
--- | Read out when a swipe is taken back, as the card's return is only seen
-broughtBack :: ∀ a. Swiper -> Html a
-broughtBack swiper =
-  HE.p [ HA.class' "sr-only", HA.createAttribute "role" "status" ]
-    [ HE.text (foldMap (\swipe -> "Brought back " <> swipe.restaurant.name) swiper.returned) ]
-
--- | The most important notice, if any: unsent swipes stay until they're
--- | sent, while the location warning can be dismissed
-notice :: Swiper -> Html Message
-notice swiper
-  | not (null swiper.unsent) = offlineNotice
-  | isNothing swiper.loc && not swiper.warningDismissed = locationWarning DismissWarning
-  | otherwise = HE.text ""
-
--- | Why the places might be far away, when the browser couldn't find the user
-locationWarning :: ∀ a. a -> Html a
-locationWarning dismiss =
-  HE.div [ HA.class' "mb-3 flex items-center gap-2 rounded-xl border-2 border-ink bg-star/30 px-3 py-2 text-sm font-bold", HA.createAttribute "role" "status" ]
-    [ icon MapPin "h-5 w-5 shrink-0"
-    , HE.span [ HA.class' "flex-1" ] [ HE.text "Couldn't get your location. Showing places near where your group started." ]
-    , HE.button [ HA.class' "-my-2 -mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-ink/10", HA.onClick dismiss, HA.createAttribute "aria-label" "Dismiss" ] [ icon Close "h-5 w-5" ]
-    ]
-
--- | Shown while swipes are waiting to be sent
-offlineNotice :: ∀ a. Html a
-offlineNotice =
-  HE.p [ HA.class' "mb-3 rounded-xl border-2 border-ink bg-star/30 px-3 py-2 text-sm font-bold", HA.createAttribute "role" "status" ]
-    [ HE.text "Can't reach the server. Your swipes are saved and will be sent once it's back." ]
 
 pickerMessages :: { open :: Message, clear :: Message, query :: String -> Message, find :: Message, choose :: Found -> Message, close :: Message }
 pickerMessages = { open: OpenPicker, clear: ClearPlace, query: PlaceQuery, find: FindPlaces, choose: ChoosePlace, close: ClosePicker }
