@@ -25,6 +25,7 @@ import Data.Either (Either(..), either)
 import Data.Generic.Rep (class Generic)
 import Data.Show.Generic (genericShow)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
+import Effect (Effect)
 import Effect.Aff (Aff, Milliseconds(..), attempt, delay)
 import Effect.Class (liftEffect)
 import Data.Tuple (Tuple)
@@ -253,6 +254,15 @@ swipeFailed d = case _ of
   Failed _ -> NotSent d
   other -> failed other
 
+-- | Run an effect that has nothing to report back
+perform :: Effect Unit -> Aff (Maybe Message)
+perform effect = liftEffect effect $> Nothing
+
+-- | The vibe as saved by the backend. A failed save keeps what is shown,
+-- | and the lobby's next check brings the session's vibe back.
+savedVibe :: ∀ e. Either e Vibe -> Maybe Message
+savedVibe = either (const Nothing) (Just <<< VibeSaved)
+
 -- | Send the message after a while
 after :: Milliseconds -> Message -> Aff (Maybe Message)
 after wait message = delay wait $> Just message
@@ -407,7 +417,7 @@ init = Loading
 update :: Update Model Message
 update model = case model, _ of
   _, FailedToLoad e -> ServerError e /\ []
-  _, Retry -> model /\ [ liftEffect reload $> Nothing ]
+  _, Retry -> model /\ [ perform reload ]
   _, NewSession -> model /\
     [ liftEffect do
         leave <- confirmLeave
@@ -445,11 +455,11 @@ update model = case model, _ of
       chosen = if elem id lobby.vibe.chips then filter (_ /= id) lobby.vibe.chips else snoc lobby.vibe.chips id
     in
       QR lobby { vibe = lobby.vibe { chips = chosen } }
-        /\ [ setVibe lobby.session chosen <#> either (const Nothing) (Just <<< VibeSaved) ]
+        /\ [ setVibe lobby.session chosen <#> savedVibe ]
   -- Shared like the chips: shown at once, then saved
   QR lobby, SetCeiling most | not lobby.vibe.locked ->
     QR lobby { vibe = lobby.vibe { ceiling = most } }
-      /\ [ setCeiling lobby.session most <#> either (const Nothing) (Just <<< VibeSaved) ]
+      /\ [ setCeiling lobby.session most <#> savedVibe ]
   -- The vibe box: tapping in shows the chips as suggestions. The craving is
   -- saved on Enter, Done or Start swiping, not on every keystroke, and the
   -- lobby's regular check leaves what's being typed alone.
@@ -461,19 +471,19 @@ update model = case model, _ of
     let
       picked /\ effects = update (QR lobby { draft = "" }) (ToggleChip id)
     in
-      picked /\ (effects <> [ liftEffect (leaveField "vibe-box") $> Nothing ])
+      picked /\ (effects <> [ perform (leaveField "vibe-box") ])
   QR lobby, OpenVibe | not lobby.vibe.locked && not lobby.vibeOpen ->
     QR lobby { vibeOpen = true, draft = fromMaybe "" lobby.vibe.craving } /\ []
   QR lobby, DraftCraving typed -> QR lobby { draft = typed } /\ []
   QR lobby, SaveCraving | unsaved lobby ->
     QR lobby { vibe = lobby.vibe { craving = tidy lobby.draft } }
-      /\ [ setCraving lobby.session lobby.draft <#> either (const Nothing) (Just <<< VibeSaved) ]
+      /\ [ setCraving lobby.session lobby.draft <#> savedVibe ]
   QR _, CloseVibe ->
     let
       saved /\ effects = update model SaveCraving
     in
       case saved of
-        QR l -> QR l { vibeOpen = false } /\ (effects <> [ liftEffect (leaveField "vibe-box") $> Nothing ])
+        QR l -> QR l { vibeOpen = false } /\ (effects <> [ perform (leaveField "vibe-box") ])
         other -> other /\ effects
   QR { link }, ShareInvite -> model /\
     [ attempt (shareOrCopy link) <#> case _ of
@@ -546,10 +556,10 @@ update model = case model, _ of
       place = toPlace f
     in
       QR lobby { picker = Nothing, vibe = lobby.vibe { place = Just place } }
-        /\ [ setPlace lobby.session (Just place) <#> either (const Nothing) (Just <<< VibeSaved) ]
+        /\ [ setPlace lobby.session (Just place) <#> savedVibe ]
   QR lobby, ClearPlace | not lobby.vibe.locked ->
     QR lobby { picker = Nothing, vibe = lobby.vibe { place = Nothing } }
-      /\ [ setPlace lobby.session Nothing <#> either (const Nothing) (Just <<< VibeSaved) ]
+      /\ [ setPlace lobby.session Nothing <#> savedVibe ]
   -- Nobody has a location yet, so the session isn't locked and this sticks
   NeedLocation { session, user }, ChoosePlace f ->
     let
@@ -605,8 +615,8 @@ update model = case model, _ of
       -- swiping isn't interrupted. Any others are in the list of matches.
       case head new of
         Just m
-          | null swiper.matches -> Active next (Matched m) /\ [ liftEffect vibrate $> Nothing ]
-          | otherwise -> withToast m (advance next) /\ [ liftEffect vibrate $> Nothing, after toastFor (HideToast m.id) ]
+          | null swiper.matches -> Active next (Matched m) /\ [ perform vibrate ]
+          | otherwise -> withToast m (advance next) /\ [ perform vibrate, after toastFor (HideToast m.id) ]
         Nothing -> advance next
   -- Late, but who's here and how far along is still news
   Active swiper screen, Decided d -> Active swiper { people = d.people, waiting = false } screen /\ []
@@ -677,7 +687,7 @@ update model = case model, _ of
       { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, people = r.people, othersLiked = r.othersLiked, waiting = false }
     in
       case head new of
-        Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ liftEffect vibrate $> Nothing, after toastFor (HideToast m.id) ]
+        Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ perform vibrate, after toastFor (HideToast m.id) ]
         Nothing -> Active next screen /\ []
   Active swiper screen, Undid _ Nothing -> Active swiper { waiting = false } screen /\ []
   Active swiper _, KeyPressed key | key == "Backspace" || key == "z", not (sheetOpen swiper) -> update model Undo
@@ -708,7 +718,7 @@ update model = case model, _ of
       again = after (seconds next.heartbeatIn) Heartbeat
     in
       case head new of
-        Just m -> Active next (Matched m) /\ [ liftEffect vibrate $> Nothing, again ]
+        Just m -> Active next (Matched m) /\ [ perform vibrate, again ]
         Nothing -> Active next screen /\ [ again ]
 
   -- Slides away first, then goes; a newer toast is left alone
