@@ -253,9 +253,37 @@ swipeFailed d = case _ of
   Failed _ -> NotSent d
   other -> failed other
 
+-- | Send the message after a while
+after :: Milliseconds -> Message -> Aff (Maybe Message)
+after wait message = delay wait $> Just message
+
+-- | How long things wait before the next step
+pollEvery :: Milliseconds
+pollEvery = Milliseconds 3000.0
+
+retryEvery :: Milliseconds
+retryEvery = Milliseconds 5000.0
+
+placeChangedFor :: Milliseconds
+placeChangedFor = Milliseconds 3000.0
+
+copiedFor :: Milliseconds
+copiedFor = Milliseconds 2000.0
+
+toastFor :: Milliseconds
+toastFor = Milliseconds 5000.0
+
+-- | As long as the toast's slide-out animation
+toastSlide :: Milliseconds
+toastSlide = Milliseconds 250.0
+
+-- | Soon after the first search, so the server knows what the user was shown
+firstHeartbeat :: Milliseconds
+firstHeartbeat = Milliseconds 2000.0
+
 -- | Wait a few seconds, then send the unsent swipes again
 retryLater :: Aff (Maybe Message)
-retryLater = delay (Milliseconds 5000.0) $> Just RetryUnsent
+retryLater = after retryEvery RetryUnsent
 
 -- | Whether the newest swipe can be taken back now: nothing is on its way to
 -- | the server or waiting to be sent, it didn't make a match, and a card or
@@ -346,8 +374,7 @@ withToast m (shown /\ _) = case shown of
   Active s screen -> Active s { toast = Just { match: m, leaving: false } } screen
   other -> other
 
--- | How long until the next heartbeat. More often while out of cards, where
--- | someone is waiting to hear about matches.
+-- | Whole seconds, as the backend gives the heartbeat interval
 seconds :: Int -> Milliseconds
 seconds n = Milliseconds (1000.0 * toNumber n)
 
@@ -370,7 +397,7 @@ likedFirst ids rs = filter liked rs <> filter (not <<< liked) rs
 pollVibe :: SessionId -> Aff (Maybe Message)
 pollVibe session = getVibe session >>= case _ of
   Right v -> pure $ Just (VibePolled v)
-  Left _ -> delay (Milliseconds 3000.0) $> Just PollVibe
+  Left _ -> after pollEvery PollVibe
 
 -- | Initial state of the app
 init :: Model
@@ -409,7 +436,7 @@ update model = case model, _ of
       changed = not (null lobby.vibe.choices) && v.place /= lobby.vibe.place
     in
       QR lobby { vibe = v, placeChanged = changed || lobby.placeChanged }
-        /\ ([ delay (Milliseconds 3000.0) $> Just PollVibe ] <> if changed then [ delay (Milliseconds 3000.0) $> Just PlaceSeen ] else [])
+        /\ ([ after pollEvery PollVibe ] <> if changed then [ after placeChangedFor PlaceSeen ] else [])
   QR lobby, PlaceSeen -> QR lobby { placeChanged = false } /\ []
   QR { session }, PollVibe -> model /\ [ pollVibe session ]
   QR lobby, VibeSaved v -> QR lobby { vibe = v } /\ []
@@ -454,7 +481,7 @@ update model = case model, _ of
         _ -> Nothing
     ]
   QR lobby, LinkCopied ->
-    QR lobby { copied = true } /\ [ delay (Milliseconds 2000.0) $> Just HideCopied ]
+    QR lobby { copied = true } /\ [ after copiedFor HideCopied ]
   QR lobby, HideCopied -> QR lobby { copied = false } /\ []
   QR lobby, ToggleQR -> QR lobby { bigQR = not lobby.bigQR } /\ []
   -- Escape closes whatever is on top: the big QR code, the place lookup, then the vibe box
@@ -468,7 +495,7 @@ update model = case model, _ of
         _ -> Nothing
     ]
   Active swiper screen, LinkCopied ->
-    Active swiper { copied = true } screen /\ [ delay (Milliseconds 2000.0) $> Just HideCopied ]
+    Active swiper { copied = true } screen /\ [ after copiedFor HideCopied ]
   Active swiper screen, HideCopied -> Active swiper { copied = false } screen /\ []
 
   -- Join the session and find where to search from: the chosen place, or
@@ -494,8 +521,7 @@ update model = case model, _ of
       Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing } Fetching
         /\
           [ Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
-          -- Soon after the search, so the server knows what the user was shown
-          , delay (Milliseconds 2000.0) $> Just Heartbeat
+          , after firstHeartbeat Heartbeat
           ]
   _, LocationFailed session user problem serverSaid ->
     NeedLocation { session, user, message: locationText problem <> " " <> serverSaid, picker: Nothing } /\ []
@@ -580,7 +606,7 @@ update model = case model, _ of
       case head new of
         Just m
           | null swiper.matches -> Active next (Matched m) /\ [ liftEffect vibrate $> Nothing ]
-          | otherwise -> withToast m (advance next) /\ [ liftEffect vibrate $> Nothing, delay (Milliseconds 5000.0) $> Just (HideToast m.id) ]
+          | otherwise -> withToast m (advance next) /\ [ liftEffect vibrate $> Nothing, after toastFor (HideToast m.id) ]
         Nothing -> advance next
   -- Late, but who's here and how far along is still news
   Active swiper screen, Decided d -> Active swiper { people = d.people, waiting = false } screen /\ []
@@ -651,7 +677,7 @@ update model = case model, _ of
       { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, people = r.people, othersLiked = r.othersLiked, waiting = false }
     in
       case head new of
-        Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ liftEffect vibrate $> Nothing, delay (Milliseconds 5000.0) $> Just (HideToast m.id) ]
+        Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ liftEffect vibrate $> Nothing, after toastFor (HideToast m.id) ]
         Nothing -> Active next screen /\ []
   Active swiper screen, Undid _ Nothing -> Active swiper { waiting = false } screen /\ []
   Active swiper _, KeyPressed key | key == "Backspace" || key == "z", not (sheetOpen swiper) -> update model Undo
@@ -667,7 +693,7 @@ update model = case model, _ of
   Active swiper _, Heartbeat -> model /\
     [ do
         hidden <- liftEffect tabHidden
-        if hidden then delay (seconds swiper.heartbeatIn) $> Just Heartbeat
+        if hidden then after (seconds swiper.heartbeatIn) Heartbeat
         else Just <<< HeardBack <<< either (const Nothing) Just <$> heartbeat swiper.user
     ]
   -- Out of cards, new matches are celebrated here; while swiping, each
@@ -679,7 +705,7 @@ update model = case model, _ of
       { new, swiper: next } = case screen, heard of
         NoneLeft, Just h -> newMatches h.matches withPeople
         _, _ -> { new: [], swiper: withPeople }
-      again = delay (seconds next.heartbeatIn) $> Just Heartbeat
+      again = after (seconds next.heartbeatIn) Heartbeat
     in
       case head new of
         Just m -> Active next (Matched m) /\ [ liftEffect vibrate $> Nothing, again ]
@@ -687,7 +713,7 @@ update model = case model, _ of
 
   -- Slides away first, then goes; a newer toast is left alone
   Active swiper screen, HideToast id | map (\t -> t.match.id) swiper.toast == Just id ->
-    Active swiper { toast = map _ { leaving = true } swiper.toast } screen /\ [ delay (Milliseconds 250.0) $> Just (ToastGone id) ]
+    Active swiper { toast = map _ { leaving = true } swiper.toast } screen /\ [ after toastSlide (ToastGone id) ]
   Active swiper screen, ToastGone id | map (\t -> t.match.id) swiper.toast == Just id ->
     Active swiper { toast = Nothing } screen /\ []
   Active swiper screen, ToggleSession ->
