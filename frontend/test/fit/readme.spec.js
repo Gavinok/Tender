@@ -59,6 +59,8 @@ const restaurant = (place) => ({
   confirmed: ["patio", "drinks"],
   address: null,
   openNow: true,
+  opening: null,
+  hours: [],
   distance: place.distance,
 });
 

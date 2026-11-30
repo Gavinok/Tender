@@ -85,6 +85,8 @@ parseOverpass = withObject "OverpassResponse" $ \o ->
                     , address = Nothing
                     , openNow = Nothing
                     , distance = Nothing
+                    , opening = Nothing
+                    , hours = []
                     }
 
 -- | "vietnamese;noodle" becomes "Vietnamese"

@@ -59,6 +59,8 @@ parseYelp = withObject "BusinessSearchResponse" $ \o ->
             <*> ((b .:? "location") >>= maybe (pure Nothing) (.:? "address1"))
             <*> pure Nothing
             <*> pure Nothing
+            <*> pure Nothing
+            <*> pure []
     urlPhoto u = Photo (PhotoUrl u) Nothing
     -- Yelp sends "" for businesses without a photo
     nonEmpty :: Maybe Text -> Maybe Text

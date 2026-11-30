@@ -7,7 +7,7 @@ import Restaurant
 
 -- | A restaurant with only the given name and position
 plain :: Source -> Text -> Loc -> Restaurant
-plain src n l = Restaurant src (RestaurantId n) n Nothing Nothing Nothing Nothing Nothing [] [] Nothing [] [] l Nothing Nothing Nothing
+plain src n l = Restaurant src (RestaurantId n) n Nothing Nothing Nothing Nothing Nothing [] [] Nothing [] [] l Nothing Nothing Nothing Nothing []
 
 -- | Every field filled in
 pho :: Restaurant
@@ -34,6 +34,8 @@ pho =
         (Just "123 Main St")
         (Just True)
         (Just 850)
+        (Just "Open until 9:30\xA0PM")
+        ["Monday: 11:00 AM – 9:30 PM", "Tuesday: Closed"]
 
 -- | A bare restaurant, from a source with nothing to say about it
 fishStore :: Restaurant

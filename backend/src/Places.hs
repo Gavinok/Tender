@@ -10,6 +10,7 @@ module Places (
     rankFor,
     photoUri,
     parsePlaces,
+    openingText,
     isPhotoName,
     findPlaces,
     parseFound,
@@ -30,6 +31,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time (LocalTime (..), TimeOfDay (..), UTCTime, addDays, dayOfWeek, defaultTimeLocale, diffUTCTime, formatTime, getCurrentTime, minutesToTimeZone, nominalDay, utcToLocalTime)
 import Data.Traversable (for)
 import Fetch (FetchError, fetchJSON)
 import Network.HTTP.Client (redactHeaders)
@@ -115,7 +117,7 @@ field asked for, and rating, priceLevel and priceRange put this in the
 Enterprise SKU.
 -}
 fieldMask :: BS.ByteString
-fieldMask = "places.id,places.displayName,places.location,places.rating,places.priceLevel,places.priceRange,places.googleMapsUri,places.shortFormattedAddress,places.currentOpeningHours.openNow,places.primaryTypeDisplayName,places.types,places.photos,places.generativeSummary,places.editorialSummary,places.reviews," <> attributeFields
+fieldMask = "places.id,places.displayName,places.location,places.rating,places.priceLevel,places.priceRange,places.googleMapsUri,places.shortFormattedAddress,places.currentOpeningHours.openNow,places.currentOpeningHours.nextOpenTime,places.currentOpeningHours.nextCloseTime,places.currentOpeningHours.weekdayDescriptions,places.utcOffsetMinutes,places.primaryTypeDisplayName,places.types,places.photos,places.generativeSummary,places.editorialSummary,places.reviews," <> attributeFields
 
 -- | The attributes the chips can be confirmed by, in the same billing tier as the summaries
 attributeFields :: BS.ByteString
@@ -137,8 +139,9 @@ searchTimeout = 10
 
 -- | Up to 20 restaurants within the radius in metres, most popular first
 searchNearby :: PlacesKey -> Loc -> Double -> IO (Either FetchError [Restaurant])
-searchNearby key l radius =
-    fetchJSON searchTimeout parsePlaces
+searchNearby key l radius = do
+    now <- getCurrentTime
+    fetchJSON searchTimeout (parsePlaces now)
         $ withKey key [("X-Goog-FieldMask", fieldMask)]
         $ setRequestBodyJSON body
         $ parseRequest_ "POST https://places.googleapis.com/v1/places:searchNearby"
@@ -154,8 +157,9 @@ searchNearby key l radius =
 
 -- | Up to 20 places matching the vibe within the radius in metres
 searchText :: PlacesKey -> Loc -> Maybe Text -> Maybe Ceiling -> [Chip] -> Double -> IO (Either FetchError [Restaurant])
-searchText key l wanted most chips radius =
-    fetchJSON searchTimeout parsePlaces
+searchText key l wanted most chips radius = do
+    now <- getCurrentTime
+    fetchJSON searchTimeout (parsePlaces now)
         $ withKey key [("X-Goog-FieldMask", fieldMask)]
         $ setRequestBodyJSON body
         $ parseRequest_ "POST https://places.googleapis.com/v1/places:searchText"
@@ -241,14 +245,55 @@ moreTypes primary types =
         Just (c, rest) -> T.cons (toUpper c) rest
         Nothing -> t
 
-parsePlaces :: Value -> AT.Parser [Restaurant]
-parsePlaces = withObject "SearchNearbyResponse" $ \o ->
+{- | When a place next closes or opens, in its own time zone (minutes from
+UTC), e.g. "Open until 9:30 PM", "Opens 5 PM", "Opens tomorrow 11 AM" or
+"Opens Wed 5 PM". Nothing without the time, as for a place open all day.
+-}
+openingText :: UTCTime -> Int -> Bool -> Maybe UTCTime -> Maybe UTCTime -> Maybe Text
+openingText now offset open closes opens
+    | open = ("Open until " <>) . at <$> closes
+    | otherwise = ("Opens " <>) . at <$> opens
+  where
+    local = utcToLocalTime (minutesToTimeZone offset)
+    today = localDay (local now)
+    at t =
+        let l = local t
+         in day t (localDay l) <> clock l
+    day t d
+        | open && diffUTCTime t now < nominalDay = ""
+        | d == today = ""
+        | d == addDays 1 today = "tomorrow "
+        | otherwise = T.pack (formatTime defaultTimeLocale "%a " d)
+    -- A no-break space keeps "9 PM" together
+    clock l
+        | todMin (localTimeOfDay l) == 0 = T.pack (formatTime defaultTimeLocale "%-l\xA0%p" l)
+        | otherwise = T.pack (formatTime defaultTimeLocale "%-l:%M\xA0%p" l)
+
+-- | Google's week of opening hours, Monday first, turned to start today
+fromToday :: UTCTime -> Int -> [Text] -> [Text]
+fromToday now offset week
+    | length week == 7 = drop n week <> take n week
+    | otherwise = []
+  where
+    n = fromEnum (dayOfWeek (localDay (utcToLocalTime (minutesToTimeZone offset) now))) - 1 :: Int
+
+-- | The places in a search response, with their hours as of the given time
+parsePlaces :: UTCTime -> Value -> AT.Parser [Restaurant]
+parsePlaces now = withObject "SearchNearbyResponse" $ \o ->
     -- Google leaves the field out when nothing is found
     o .:? "places" .!= [] >>= traverse place
   where
     place = withObject "Place" $ \p -> do
         found <- p .:? "photos" .!= []
         primary <- p .:? "primaryTypeDisplayName" >>= traverse (.: "text")
+        offset <- p .:? "utcOffsetMinutes"
+        current <- p .:? "currentOpeningHours"
+        let fromHours :: (AT.FromJSON a) => Key.Key -> AT.Parser (Maybe a)
+            fromHours k = maybe (pure Nothing) (.:? k) current
+        open <- fromHours "openNow"
+        closes <- fromHours "nextCloseTime"
+        opens <- fromHours "nextOpenTime"
+        week <- fromHours "weekdayDescriptions"
         Restaurant Google
             <$> p .: "id"
             <*> (p .: "displayName" >>= (.: "text"))
@@ -265,8 +310,10 @@ parsePlaces = withObject "SearchNearbyResponse" $ \o ->
             <*> parseTraits p
             <*> p .: "location"
             <*> p .:? "shortFormattedAddress"
-            <*> (p .:? "currentOpeningHours" >>= maybe (pure Nothing) (.:? "openNow"))
+            <*> pure open
             <*> pure Nothing
+            <*> pure (offset >>= \o -> open >>= \isOpen -> openingText now o isOpen closes opens)
+            <*> pure (maybe [] (\o -> fromToday now o (concat week)) offset)
     -- A chip holds when any of its attributes is true, and fails when Google
     -- gave some and none were
     parseTraits p = fmap catMaybes . for allChips $ \c -> do

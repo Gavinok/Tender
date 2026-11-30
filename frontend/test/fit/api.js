@@ -63,6 +63,16 @@ const restaurant = (index) => ({
   confirmed: ["patio", "veggie"],
   address: "1234 Government St",
   openNow: true,
+  opening: "Open until 10:30\u00A0PM",
+  hours: [
+    "Wednesday: 11:00\u202FAM\u2009–\u20092:30\u202FPM, 5:00\u2009–\u200910:30\u202FPM",
+    "Thursday: 11:00\u202FAM\u2009–\u20092:30\u202FPM, 5:00\u2009–\u200910:30\u202FPM",
+    "Friday: 11:00\u202FAM\u2009–\u200911:00\u202FPM",
+    "Saturday: 10:00\u202FAM\u2009–\u200911:00\u202FPM",
+    "Sunday: 10:00\u202FAM\u2009–\u20099:00\u202FPM",
+    "Monday: Closed",
+    "Tuesday: 11:00\u202FAM\u2009–\u20099:30\u202FPM",
+  ],
   distance: 850,
 });
 

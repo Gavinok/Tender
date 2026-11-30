@@ -14,12 +14,17 @@
                 "patio"
             ],
             "distance": 850,
+            "hours": [
+                "Monday: 11:00 AM – 9:30 PM",
+                "Tuesday: Closed"
+            ],
             "id": "ChIJ1",
             "moreCategories": [
                 "Bar"
             ],
             "name": "Pho Real",
             "openNow": true,
+            "opening": "Open until 9:30 PM",
             "photos": [
                 {
                     "author": {
@@ -67,10 +72,12 @@
             "category": null,
             "confirmed": [],
             "distance": null,
+            "hours": [],
             "id": "osm:node/1",
             "moreCategories": [],
             "name": "Fish Store",
             "openNow": null,
+            "opening": null,
             "photos": [],
             "price": null,
             "rating": null,

@@ -72,6 +72,10 @@ type Restaurant =
   , address :: Maybe String
   -- | Nothing when the source doesn't say
   , openNow :: Maybe Boolean
+  -- | When it next closes or opens, e.g. "Open until 9:30 PM", in its own time
+  , opening :: Maybe String
+  -- | The week's opening hours, a line a day, starting today
+  , hours :: Array String
   -- | Metres from where the search was centred
   , distance :: Maybe Number
   -- | The first is shown first
