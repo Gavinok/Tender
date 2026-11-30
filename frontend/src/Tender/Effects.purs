@@ -1,7 +1,8 @@
 -- | Effects `update` returns, each answering with the message, if any,
 -- | that tells `update` how it went
 module Tender.Effects
-  ( after
+  ( Updated
+  , after
   , perform
   , savedVibe
   , shareInvite
@@ -31,7 +32,8 @@ import Effect.Class (liftEffect)
 import Tender.Api (ApiError(..), getVibe)
 import Tender.Browser (Shared(..), shareOrCopy)
 import Tender.Message (Message(..))
-import Tender.Model (Decision)
+import Data.Tuple (Tuple)
+import Tender.Model (Decision, Model)
 import Tender.Types (ErrorMessage, SessionId, Url)
 import Tender.Vibe (Vibe)
 
@@ -49,6 +51,9 @@ perform effect = liftEffect effect $> Nothing
 -- | and the lobby's next check brings the session's vibe back.
 savedVibe :: ∀ e. Either e Vibe -> Maybe Message
 savedVibe = either (const Nothing) (Just <<< VibeSaved)
+
+-- | The next model, and the effects that send `update` more messages
+type Updated = Tuple Model (Array (Aff (Maybe Message)))
 
 -- | Send the message after a while
 after :: Milliseconds -> Message -> Aff (Maybe Message)
