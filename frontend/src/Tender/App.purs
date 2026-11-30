@@ -11,6 +11,7 @@ module Tender.App
   , canUndo
   , Toast
   , init
+  , newSwiper
   , update
   ) where
 
@@ -429,6 +430,51 @@ pollVibe session = getVibe session >>= case _ of
   Right v -> pure $ Just (VibePolled v)
   Left _ -> after pollEvery PollVibe
 
+-- | The lobby as it opens, before the first check brings the session's vibe
+newLobby :: SessionId -> Url -> Lobby
+newLobby session link =
+  { session
+  , link
+  , copied: false
+  , vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [] }
+  , picker: Nothing
+  , bigQR: false
+  , placeChanged: false
+  , vibeOpen: false
+  , draft: ""
+  }
+
+-- | Just joined, before the first search says what there is to swipe on
+newSwiper :: SessionId -> UserId -> Maybe Loc -> Swiper
+newSwiper session user loc =
+  { session
+  , user
+  , loc
+  , radius: 0.0
+  , maxRadius: 0.0
+  , widening: false
+  , upcoming: []
+  , photo: 0
+  , detailsOpen: false
+  , othersLiked: []
+  , liked: []
+  , matches: []
+  , people: []
+  , heartbeatIn: 10
+  , showMatches: false
+  , showSession: false
+  , copied: false
+  , toast: Nothing
+  , unsent: []
+  , warningDismissed: false
+  , vibe: []
+  , craving: Nothing
+  , ceiling: Nothing
+  , history: []
+  , waiting: false
+  , returned: Nothing
+  }
+
 -- | Initial state of the app
 init :: Model
 init = Loading
@@ -456,7 +502,7 @@ update model = case model, _ of
             JoinSession s <$> shareLink s
     ]
   _, JoinSession session link ->
-    QR { session, link, copied: false, vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [] }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" } /\ [ pollVibe session ]
+    QR (newLobby session link) /\ [ pollVibe session ]
   -- The lobby checks the vibe every few seconds so everyone sees the same
   -- chips, and stops once swiping starts. A place someone else changed is
   -- pointed out for a few seconds, except on the first check, which only
@@ -540,7 +586,7 @@ update model = case model, _ of
       -- Only reached when nobody else in the session has a location either
       noLocation problem e = LocationFailed session user problem (errorText e)
     in
-      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing } Fetching
+      Active (newSwiper session user loc) Fetching
         /\
           [ Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
           , after firstHeartbeat Heartbeat

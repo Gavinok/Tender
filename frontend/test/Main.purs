@@ -10,7 +10,7 @@ import Data.Tuple (Tuple(..), fst, snd)
 import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Effect (Effect)
-import Tender.App (Lobby, Message(..), Model(..), Picker, Screen(..), Swipe, Swiper, locationText, update)
+import Tender.App (Lobby, Message(..), Model(..), Picker, Screen(..), Swipe, Swiper, locationText, newSwiper, update)
 import Tender.Browser (LocationProblem(..), sessionFromPath)
 import Tender.Types (Found, Person, Place, Restaurant, RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
@@ -54,7 +54,7 @@ bare :: String -> Restaurant
 bare id = (restaurant id) { url = Nothing, rating = Nothing, photos = [], summary = Nothing, reviews = [], confirmed = [] }
 
 swiper :: Swiper
-swiper = { session: SessionId "s", user: UserId "u", loc: Just here, radius: 5000.0, maxRadius: 50000.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing }
+swiper = (newSwiper (SessionId "s") (UserId "u") (Just here)) { radius = 5000.0, maxRadius = 50000.0 }
 
 here :: { latitude :: Number, longitude :: Number }
 here = { latitude: 1.0, longitude: 2.0 }
