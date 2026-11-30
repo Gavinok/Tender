@@ -248,6 +248,9 @@ data Message
   | LinkCopied
   | HideCopied
 
+-- | The next model, and the effects that send `update` more messages
+type Updated = Tuple Model (Array (Aff (Maybe Message)))
+
 -- | A swipe that didn't get through is kept, unless the session is gone
 swipeFailed :: Decision -> ApiError -> Message
 swipeFailed d = case _ of
@@ -373,13 +376,13 @@ orFail :: ∀ a. (a -> Message) -> Either ApiError a -> Message
 orFail = either failed
 
 -- | Show the next restaurant, or say there are none left
-advance :: Swiper -> Tuple Model (Array (Aff (Maybe Message)))
+advance :: Swiper -> Updated
 advance swiper = case uncons swiper.upcoming of
   Nothing -> Active swiper { returned = Nothing } NoneLeft /\ []
   Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, detailsOpen = false, returned = Nothing } (Swiping head) /\ []
 
 -- | Mention a match over whatever screen follows
-withToast :: Restaurant -> Tuple Model (Array (Aff (Maybe Message))) -> Model
+withToast :: Restaurant -> Updated -> Model
 withToast m (shown /\ _) = case shown of
   Active s screen -> Active s { toast = Just { match: m, leaving: false } } screen
   other -> other
