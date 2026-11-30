@@ -1,7 +1,7 @@
 // Each screen's main actions fit on a phone, with the most content it can
 // have, and are big enough to tap. Run with `make fit`.
 import { expect, test } from "@playwright/test";
-import { standIn } from "./api.js";
+import { crowd, standIn } from "./api.js";
 
 /** @typedef {import("@playwright/test").Locator} Locator */
 /** @typedef {import("@playwright/test").Page} Page */
@@ -71,6 +71,23 @@ const vibeEditorFits = async ({ page }) => {
   await noSideways(page);
 };
 
+/**
+ * The session sheet's invite buttons are on screen when it opens, however
+ * many people have joined
+ * @param {{ page: Page }} fixtures
+ * @returns {Promise<void>}
+ */
+const inviteFits = async ({ page }) => {
+  await crowd(page);
+  await page.getByRole("button", { name: "Start swiping" }).click();
+  await page.getByRole("button", { name: "Session: 12 here" }).click();
+  await page.getByRole("dialog", { name: "Your session" }).waitFor();
+  await page.waitForTimeout(ANIMATIONS);
+  await fitsAndTaps(page.getByRole("button", { name: "Show QR code" }));
+  await fitsAndTaps(page.getByRole("button", { name: "Share invite" }));
+  await noSideways(page);
+};
+
 for (const phone of PHONES) {
   test.describe(`${phone.name} (${String(phone.width)}x${String(phone.height)})`, () => {
     // A touch screen: with a mouse the lobby's vibe chips wrap instead of
@@ -113,6 +130,8 @@ for (const phone of PHONES) {
     });
 
     test("the vibe editor's change button fits", vibeEditorFits);
+
+    test("the session sheet's invite fits, with a big group", inviteFits);
 
     test("the match screen fits, heading and all", async ({ page }) => {
       // The first like is a match
