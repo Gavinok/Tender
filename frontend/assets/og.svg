@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#ffe4ef"/>
+  <g transform="translate(120 115) scale(16)" fill="none" stroke="#2a4bff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/>
+    <path d="M7 2v20"/>
+    <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>
+  </g>
+  <text x="556" y="335" font-family="Bagel Fat One" font-size="150" fill="#2a4bff">tender</text>
+  <text x="557" y="420" font-family="Bricolage Grotesque Medium" font-size="56" fill="#14122b">Swipe. Match. Eat.</text>
+</svg>

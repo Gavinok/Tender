@@ -32,7 +32,8 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npx spago bundle \
- && npx parcel build assets/index.html --dist-dir dist --public-url / --no-source-maps
+ && npx parcel build assets/index.html --dist-dir dist --public-url / --no-source-maps \
+ && cp assets/og.png dist/og.png
 
 # --- Runtime ---
 FROM debian:bookworm-slim

@@ -45,12 +45,14 @@ unshare:
 	tailscale serve --https=$(SHARE_PORT) off \
 	  || sudo tailscale serve --https=$(SHARE_PORT) off
 
-.PHONY: all build watch serve test lint format clean share unshare dist fit screenshots icons
+.PHONY: all build watch serve test lint format clean share unshare dist fit screenshots icons og
 
 # Production build into dist/, as the Dockerfile does
 dist:
 	npx spago bundle
 	npx parcel build assets/index.html --dist-dir dist --public-url / --no-source-maps
+	@# Link previews need a fixed URL, which Parcel's hashed names aren't
+	cp assets/og.png dist/og.png
 
 # Whether each screen fits on a phone (test/fit), against a fresh dist/.
 # Needs the browser once: npx playwright install chromium
@@ -69,3 +71,8 @@ icons:
 	rsvg-convert -w 512 $(ICONS)/icon.svg -o $(ICONS)/icon-512.png
 	rsvg-convert -w 512 $(ICONS)/icon-maskable.svg -o $(ICONS)/icon-maskable-512.png
 	rsvg-convert -w 180 $(ICONS)/icon-maskable.svg -o $(ICONS)/apple-touch-icon.png
+
+# The link preview image, assets/og.png, from og.svg. Needs rsvg-convert and
+# the app's two fonts as TTFs (fontsource ships WOFF), found through FONTCONFIG_FILE.
+og:
+	rsvg-convert -w 1200 assets/og.svg -o assets/og.png
