@@ -31,5 +31,5 @@ package:
     platform: browser
 workspace:
   packageSet:
-    registry: 81.6.0
+    registry: 85.2.0
   extraPackages: {}
