@@ -73,6 +73,7 @@ closing = case _ of
   SessionSheet -> ToggleSession
   DetailsSheet -> ToggleDetails
   VibeEditor _ -> CancelEdit
+  InviteCode _ -> HideInviteCode
 
 -- | Initial state of the app
 init :: Model

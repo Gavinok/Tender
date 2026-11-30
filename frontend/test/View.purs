@@ -117,6 +117,8 @@ spec = do
     it "shows the craving with the vibe in the session sheet" do
       renders (Active swiper { sheet = Just SessionSheet, wanted { vibe = [ patio ], craving = Just "ramen" } } (Swiping (restaurant "a"))) ">“ramen”<"
     it "offers the invite and a new session in the session sheet" do
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Show QR code"
+      renders (Active swiper { sheet = Just (InviteCode "https://example.com/s") } (Swiping (restaurant "a"))) "QR code to join this session"
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) ">Share invite<"
       renders (Active swiper { sheet = Just SessionSheet, copied = true } (Swiping (restaurant "a"))) ">Link copied!<"
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) ">Start a new session<"

@@ -330,6 +330,12 @@ inSession swiper screen = case _ of
       Active swiper { vibeNews = Nothing } screen
         /\ [ StoreWanted swiper.session { chips: map _.id before.vibe, craving: fromMaybe "" before.craving, ceiling: before.ceiling } ]
     _ -> unchanged []
+  ShowInviteCode -> unchanged [ ReadInviteLink swiper.session ]
+  -- Late, once the session sheet it was asked from is gone: nothing to show over
+  InviteCodeShown link
+    | swiper.sheet == Just SessionSheet -> Active swiper { sheet = Just (InviteCode link) } screen /\ []
+    | otherwise -> unchanged []
+  HideInviteCode -> Active swiper { sheet = Just SessionSheet } screen /\ []
   where
   unchanged effects = Active swiper screen /\ effects
 

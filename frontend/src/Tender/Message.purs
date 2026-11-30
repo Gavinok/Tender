@@ -155,6 +155,12 @@ data SessionMessage
   | CancelEdit
   -- | Put the vibe back to what this person changed it from
   | UndoVibeChange
+  -- | Show the invite link's QR code over the session sheet
+  | ShowInviteCode
+  -- | The invite link, to show as a QR code
+  | InviteCodeShown Url
+  -- | Close the QR code, back to the session sheet
+  | HideInviteCode
   | DismissWarning
 
 derive instance Eq Message

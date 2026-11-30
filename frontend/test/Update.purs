@@ -233,6 +233,18 @@ spec = do
       step (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) (Session ToggleSession)
         `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
 
+    it "shows the QR code over the session sheet, and Escape goes back to the sheet" do
+      let
+        withSheet = Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))
+        withCode = Active swiper { sheet = Just (InviteCode "https://example.com/s") } (Swiping (restaurant "a"))
+      step withSheet (Session ShowInviteCode) `shouldEqual` Tuple withSheet [ ReadInviteLink (SessionId "s") ]
+      step withSheet (Session (InviteCodeShown "https://example.com/s")) `shouldEqual` Tuple withCode []
+      fst (step withCode (KeyPressed "Escape")) `shouldEqual` withSheet
+
+    it "ignores the invite link arriving once the session sheet has gone" do
+      step (Active swiper (Swiping (restaurant "a"))) (Session (InviteCodeShown "https://example.com/s"))
+        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
+
     it "doesn't swipe with the arrow keys from behind a sheet" do
       step (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) (KeyPressed "ArrowRight")
         `shouldEqual` Tuple (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) []

@@ -73,9 +73,13 @@ sessionSheet swiper =
         [ presenceStrip swiper.presence.people
         , vibeLine swiper.wanted
         , reach swiper
+        -- The code for someone at the table, the link for anyone else
         , sheetSection "Invite"
-            [ if swiper.copied then button Secondary (Just Check) "Link copied!" (Invite ShareInvite)
-              else button Secondary (Just Share) "Share invite" (Invite ShareInvite)
+            [ HE.div [ HA.class' "flex flex-col gap-3" ]
+                [ button Secondary (Just QrCode) "Show QR code" (Session ShowInviteCode)
+                , if swiper.copied then button Secondary (Just Check) "Link copied!" (Invite ShareInvite)
+                  else button Secondary (Just Share) "Share invite" (Invite ShareInvite)
+                ]
             ]
         , HE.div [ HA.class' "border-t-2 border-ink/10 pt-4" ]
             [ button Secondary (Just Plus) "Start a new session" NewSession ]
