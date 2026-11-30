@@ -167,6 +167,10 @@ data Restaurant = Restaurant
     -- ^ Nothing when the source doesn't say
     , distance :: Maybe Double
     -- ^ Metres from where the search was centred, filled in by the search
+    , opening :: Maybe Text
+    -- ^ When it next closes or opens, in its own time, e.g. "Open until 9:30 PM"
+    , hours :: [Text]
+    -- ^ The week's opening hours, a line a day, starting today
     }
     deriving stock (Eq, Show)
 
@@ -183,6 +187,8 @@ instance ToJSON Restaurant where
             , "moreCategories" .= moreCategories r
             , "address" .= address r
             , "openNow" .= openNow r
+            , "opening" .= opening r
+            , "hours" .= hours r
             , "distance" .= fmap (round @Double @Int) (distance r)
             , "photos" .= map photoJSON (photos r)
             , "summary" .= fmap (\s -> object ["text" .= summaryText s, "disclosure" .= summaryDisclosure s]) (summary r)

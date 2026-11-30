@@ -66,7 +66,8 @@ searchResponse =
         , "   \"rating\": 4.5, \"priceLevel\": \"PRICE_LEVEL_MODERATE\","
         , "   \"priceRange\": {\"startPrice\": {\"currencyCode\": \"CAD\", \"units\": \"20\"}, \"endPrice\": {\"currencyCode\": \"CAD\", \"units\": \"30\"}},"
         , "   \"googleMapsUri\": \"https://maps.google.com/?cid=1\","
-        , "   \"shortFormattedAddress\": \"1 Pho St\", \"currentOpeningHours\": {\"openNow\": true},"
+        , "   \"shortFormattedAddress\": \"1 Pho St\", \"utcOffsetMinutes\": -420,"
+        , "   \"currentOpeningHours\": {\"openNow\": true, \"nextCloseTime\": \"2026-12-03T04:30:00Z\", \"weekdayDescriptions\": [\"Monday: 11:00 AM - 9:30 PM\", \"Tuesday: 11:00 AM - 9:30 PM\", \"Wednesday: 11:00 AM - 9:30 PM\", \"Thursday: 11:00 AM - 9:30 PM\", \"Friday: 11:00 AM - 9:30 PM\", \"Saturday: 11:00 AM - 9:30 PM\", \"Sunday: 11:00 AM - 9:30 PM\"]},"
         , "   \"primaryTypeDisplayName\": {\"text\": \"Vietnamese Restaurant\", \"languageCode\": \"en\"},"
         , "   \"types\": [\"vietnamese_restaurant\", \"bar\", \"noodle_shop\", \"cafe\", \"restaurant\", \"food\", \"point_of_interest\", \"establishment\"],"
         , "   \"photos\": [{\"name\": \"places/ChIJ1/photos/AbC-1_x\", \"widthPx\": 800, \"heightPx\": 600,"
@@ -85,7 +86,11 @@ parseWith :: (Value -> Parser [Restaurant]) -> L8.ByteString -> Either String [R
 parseWith parser body = eitherDecode body >>= parseEither parser
 
 parse :: L8.ByteString -> Either String [Restaurant]
-parse = parseWith parsePlaces
+parse = parseWith (parsePlaces searchedAt)
+
+-- | Wednesday 2 December 2026, 9 AM in Victoria (UTC-7)
+searchedAt :: UTCTime
+searchedAt = UTCTime (fromGregorian 2026 12 2) (16 * 3600)
 
 -- | A Text Search response for a neighbourhood, in Google's shape
 foundResponse :: Value
@@ -128,6 +133,8 @@ main = hspec $ do
                         (Just "1 Pho St")
                         (Just True)
                         Nothing
+                        (Just "Open until 9:30\xA0PM")
+                        [d <> ": 11:00 AM - 9:30 PM" | d <- ["Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday"]]
                     , (plain Google "ChIJ2" (Loc 48.44 (-123.36))){name = "New Spot"}
                     ]
         it "leaves out reviews with no words" $ do
@@ -153,6 +160,16 @@ main = hspec $ do
                     _ -> Nothing
             price' pho `shouldBe` Just (String "$20–30")
             price' pho{priceRange = Nothing} `shouldBe` Just (String "$$")
+        it "says when a place next closes or opens, in its own time" $ do
+            let at h = addUTCTime (h * 3600) searchedAt
+                opening = openingText searchedAt (-420)
+            opening True (Just (at 12.5)) Nothing `shouldBe` Just "Open until 9:30\xA0PM"
+            -- Past midnight is still tonight
+            opening True (Just (at 17)) Nothing `shouldBe` Just "Open until 2\xA0\&AM"
+            opening False Nothing (Just (at 8)) `shouldBe` Just "Opens 5\xA0PM"
+            opening False Nothing (Just (at 26)) `shouldBe` Just "Opens tomorrow 11\xA0\&AM"
+            opening False Nothing (Just (at 56)) `shouldBe` Just "Opens Fri 5\xA0PM"
+            opening True Nothing Nothing `shouldBe` Nothing
         it "treats a response with no places as an empty list" $
             parse "{}" `shouldBe` Right []
 
@@ -161,7 +178,7 @@ main = hspec $ do
             parseWith
                 parseYelp
                 "{\"businesses\": [{\"id\": \"y1\", \"name\": \"Jam Cafe\", \"url\": \"https://www.yelp.com/biz/jam\", \"image_url\": \"\", \"rating\": 4.5, \"price\": \"$$\", \"categories\": [{\"alias\": \"breakfast\", \"title\": \"Breakfast & Brunch\"}], \"coordinates\": {\"latitude\": 48.42, \"longitude\": -123.36}}]}"
-                `shouldBe` Right [Restaurant Yelp "y1" "Jam Cafe" (Just "https://www.yelp.com/biz/jam") (Just 4.5) (Just Moderate) Nothing (Just "Breakfast & Brunch") [] [] Nothing [] [] (Loc 48.42 (-123.36)) Nothing Nothing Nothing]
+                `shouldBe` Right [Restaurant Yelp "y1" "Jam Cafe" (Just "https://www.yelp.com/biz/jam") (Just 4.5) (Just Moderate) Nothing (Just "Breakfast & Brunch") [] [] Nothing [] [] (Loc 48.42 (-123.36)) Nothing Nothing Nothing Nothing []]
 
     describe "rankFor" $ do
         let with ts name = (plain Google name (Loc 0 0)){traits = ts}
@@ -190,8 +207,8 @@ main = hspec $ do
                     ]
                 )
                 `shouldBe` Right
-                    [ Restaurant OpenStreetMap "osm:node/1" "Pho Real" (Just "https://www.openstreetmap.org/node/1") Nothing Nothing Nothing (Just "Vietnamese") [] [] Nothing [] [] (Loc 48.43 (-123.35)) Nothing Nothing Nothing
-                    , Restaurant OpenStreetMap "osm:way/2" "Fish Store" (Just "https://www.openstreetmap.org/way/2") Nothing Nothing Nothing (Just "Fish and chips") [] [] Nothing [] [] (Loc 48.44 (-123.36)) Nothing Nothing Nothing
+                    [ Restaurant OpenStreetMap "osm:node/1" "Pho Real" (Just "https://www.openstreetmap.org/node/1") Nothing Nothing Nothing (Just "Vietnamese") [] [] Nothing [] [] (Loc 48.43 (-123.35)) Nothing Nothing Nothing Nothing []
+                    , Restaurant OpenStreetMap "osm:way/2" "Fish Store" (Just "https://www.openstreetmap.org/way/2") Nothing Nothing Nothing (Just "Fish and chips") [] [] Nothing [] [] (Loc 48.44 (-123.36)) Nothing Nothing Nothing Nothing []
                     ]
         it "puts the nearest first" $
             map restaurantId (nearest (Loc 0 0) 2 [plain OpenStreetMap "far" (Loc 0.03 0), plain OpenStreetMap "near" (Loc 0.001 0), plain OpenStreetMap "mid" (Loc 0 0.01)])

@@ -34,6 +34,8 @@ restaurant id =
   , moreCategories: []
   , address: Nothing
   , openNow: Nothing
+  , opening: Nothing
+  , hours: []
   , distance: Nothing
   , photos:
       [ { name: Just ("places/" <> id <> "/photos/p1"), url: Nothing, author: Just { name: "Sam", uri: Just "https://maps.google.com/contrib/1" } }
@@ -476,8 +478,13 @@ main = runSpecAndExitProcess [ consoleReporter ] do
     it "shows the category and the other kinds of place on a card" do
       renders (Active swiper (Swiping (restaurant "a") { category = Just "Pub", moreCategories = [ "Bar", "Cafe" ] })) "Pub</span><span class=\"rounded-lg bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur\">Bar"
     it "shows the rating, distance and whether it's open on the card, and where in its details" do
-      renders (Active swiper (Swiping (restaurant "a") { distance = Just 850.0, openNow = Just false })) "★ 4.0 · 850 m · Closed now"
+      renders (Active swiper (Swiping (restaurant "a") { distance = Just 850.0, openNow = Just false })) "<span class=\"whitespace-nowrap\">850 m</span> · <span class=\"whitespace-nowrap\">Closed now</span>"
       renders (Active swiper { detailsOpen = true } (Swiping (restaurant "a") { distance = Just 1440.0, openNow = Just true, address = Just "1 Main St" })) "1.4 km away · Open now · 1 Main St"
+
+    it "says when a place closes or opens, and its week's hours in the details" do
+      let withHours = (restaurant "a") { distance = Just 850.0, openNow = Just false, opening = Just "Opens 5 PM", hours = [ "Wednesday: 5 – 10 PM", "Thursday: Closed" ] }
+      renders (Active swiper (Swiping withHours)) "<span class=\"whitespace-nowrap\">Opens 5 PM</span>"
+      renders (Active swiper { detailsOpen = true } (Swiping withHours)) "Wednesday: 5 – 10 PM"
       rendersNot (Active swiper (Swiping (restaurant "a") { address = Just "1 Main St" })) "1 Main St"
     it "shows two chips on the card, confirmed vibes first, and all of them in its details" do
       let card = (restaurant "a") { category = Just "Pub", moreCategories = [ "Bar", "Cafe" ], confirmed = [ "patio" ] }

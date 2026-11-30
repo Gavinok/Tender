@@ -2,9 +2,10 @@ module Tender.View.Card (restaurantCard, detailsSheet, ratingStars, actionBar) w
 
 import Prelude
 
-import Data.Foldable (foldMap)
+import Data.Foldable (foldMap, intercalate)
 
-import Data.Array (catMaybes, elem, filter, length, range, take)
+import Control.Alt ((<|>))
+import Data.Array (catMaybes, elem, filter, length, mapWithIndex, range, take)
 import Data.Int (round, toNumber)
 import Data.Maybe (Maybe(..), isNothing, maybe)
 import Data.String (joinWith)
@@ -47,17 +48,18 @@ distanceText m
 
 -- | How far away it is, whether it's open and where, as one line
 whereAndWhen :: ∀ a. Restaurant -> Html a
-whereAndWhen r = case catMaybes [ (_ <> " away") <<< distanceText <$> r.distance, openText <$> r.openNow, r.address ] of
+whereAndWhen r = case catMaybes [ (_ <> " away") <<< distanceText <$> r.distance, openText r, r.address ] of
   [] -> HE.text ""
   parts -> HE.p [ HA.class' "text-sm text-ink/80" ] [ HE.text (joinWith " · " parts) ]
 
-openText :: Boolean -> String
-openText open = if open then "Open now" else "Closed now"
+-- | When it next closes or opens where the source says, otherwise whether it's open now
+openText :: Restaurant -> Maybe String
+openText r = r.opening <|> (if _ then "Open now" else "Closed now") <$> r.openNow
 
--- | What the decision needs on one line, e.g. "★ 4.6 · $$ · 850 m · Open now"
-facts :: Restaurant -> String
-facts r = joinWith " · " $ catMaybes
-  [ (\n -> "★ " <> show n) <$> r.rating, r.price, distanceText <$> r.distance, openText <$> r.openNow ]
+-- | What the decision needs on one line, e.g. "★ 4.6 · $$ · 850 m · Open until 9 PM"
+facts :: Restaurant -> Array String
+facts r = catMaybes
+  [ (\n -> "★ " <> show n) <$> r.rating, r.price, distanceText <$> r.distance, openText r ]
 
 -- | The vibes it's confirmed for, then the other kinds of place it is
 chips :: Array Chip -> Restaurant -> Array String
@@ -78,6 +80,16 @@ stamp text classes opacity =
     [ HE.text text ]
 
 -- | What people wrote, with who wrote it as Google requires
+-- | The week's opening hours, today's first and in bold
+hoursList :: ∀ a. Array String -> Html a
+hoursList [] = HE.text ""
+hoursList week =
+  HE.div [ HA.class' "flex flex-col gap-2 border-t-2 border-ink/10 pt-3" ]
+    [ HE.h4 [ HA.class' "font-display text-lg" ] [ HE.text "Hours" ]
+    , HE.ul [ HA.class' "flex flex-col gap-0.5 text-sm" ]
+        (mapWithIndex (\i line -> HE.li [ HA.class' (if i == 0 then "font-bold" else "text-ink/70") ] [ HE.text line ]) week)
+    ]
+
 reviewList :: ∀ a. Array Review -> Html a
 reviewList [] = HE.text ""
 reviewList reviews =
@@ -145,9 +157,10 @@ restaurantCard { likedByOthers, vibe, photo, toggleDetails, returned } r =
         [ mapsLink r "rounded-lg bg-white/90 px-3 py-1 text-sm text-[#1F1F1F] shadow" ]
     , HE.div [ HA.class' "absolute inset-x-0 bottom-0 flex flex-col gap-2 p-4 text-left text-white" ]
         [ HE.h2 [ HA.class' "line-clamp-2 font-display text-3xl leading-tight drop-shadow" ] [ HE.text r.name ]
+        -- On a narrow card it wraps between the facts rather than inside one
         , case facts r of
-            "" -> HE.text ""
-            line -> HE.p [ HA.class' "font-bold drop-shadow" ] [ HE.text line ]
+            [] -> HE.text ""
+            parts -> HE.p [ HA.class' "font-bold drop-shadow" ] (intercalate [ HE.text " · " ] (map (\part -> [ HE.span [ HA.class' "whitespace-nowrap" ] [ HE.text part ] ]) parts))
         , HE.div [ HA.class' "flex gap-2 overflow-hidden" ] (map chip (take 2 (chips vibe r)))
         -- A taste of the summary where there's room; all of it is in the details
         , case r.summary of
@@ -193,6 +206,7 @@ detailsSheet vibe close r =
                 ]
             Nothing -> HE.text ""
         , reviewList r.reviews
+        , hoursList r.hours
         , HE.div [ HA.class' "flex flex-wrap gap-2 border-t-2 border-ink/10 pt-3" ]
             [ mapsLink r "min-h-[2.75rem] rounded-lg border-2 border-ink bg-white px-3 text-sm text-[#1F1F1F]"
             , menuLink r "min-h-[2.75rem] rounded-lg border-2 border-ink bg-white px-3 text-sm font-bold"
