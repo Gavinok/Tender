@@ -5,6 +5,7 @@ module Tender.Model
   , Screen(..)
   , Sheet(..)
   , Lobby
+  , NoLocation
   , Picker
   , Swiper
   , Swipe
@@ -163,6 +164,9 @@ type Picker =
   , problem :: Maybe ErrorMessage
   }
 
+-- | Joined, with why there's no location and the place lookup if it's open
+type NoLocation = { session :: SessionId, user :: UserId, message :: ErrorMessage, picker :: Maybe Picker }
+
 -- | The model represents the state of the app
 data Model
   = Loading
@@ -172,7 +176,7 @@ data Model
   | ServerError ErrorMessage
   -- | Joined, but there's no location to search from: the user's couldn't be
   -- | found and nobody else in the session has one yet
-  | NeedLocation { session :: SessionId, user :: UserId, message :: ErrorMessage, picker :: Maybe Picker }
+  | NeedLocation NoLocation
 
 derive instance Eq Model
 derive instance Generic Model _
