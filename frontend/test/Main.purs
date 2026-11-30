@@ -10,7 +10,7 @@ import Data.Tuple (Tuple(..), fst, snd)
 import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Effect (Effect)
-import Tender.App (Lobby, Message(..), Model(..), Picker, Screen(..), Swipe, Swiper, locationText, newSwiper, update)
+import Tender.App (Lobby, Message(..), Model(..), Picker, Screen(..), Sheet(..), Swipe, Swiper, locationText, newSwiper, update)
 import Tender.Browser (LocationProblem(..), sessionFromPath)
 import Tender.Types (Found, Person, Place, Restaurant, RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
@@ -188,11 +188,11 @@ main = runSpecAndExitProcess [ consoleReporter ] do
     it "closes the open dialog with Escape, the celebration before the matches" do
       fst (step (Active swiper { upcoming = [ restaurant "b" ] } (Matched (restaurant "a"))) (KeyPressed "Escape"))
         `shouldEqual` Active swiper { upcoming = [] } (Swiping (restaurant "b"))
-      fst (step (Active swiper { showMatches = true } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
+      fst (step (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
         `shouldEqual` Active swiper (Swiping (restaurant "a"))
-      fst (step (Active swiper { detailsOpen = true } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
+      fst (step (Active swiper { sheet = Just DetailsSheet } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
         `shouldEqual` Active swiper (Swiping (restaurant "a"))
-      fst (step (Active swiper { showSession = true } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
+      fst (step (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
         `shouldEqual` Active swiper (Swiping (restaurant "a"))
 
     it "opens the lobby's big QR code, and closes it, then the place lookup, with Escape" do
@@ -202,15 +202,15 @@ main = runSpecAndExitProcess [ consoleReporter ] do
 
     it "opens and closes the session sheet" do
       step (Active swiper (Swiping (restaurant "a"))) ToggleSession
-        `shouldEqual` Tuple (Active swiper { showSession = true } (Swiping (restaurant "a"))) 0
-      step (Active swiper { showSession = true } (Swiping (restaurant "a"))) ToggleSession
+        `shouldEqual` Tuple (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) 0
+      step (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) ToggleSession
         `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 0
 
     it "doesn't swipe with the arrow keys from behind a sheet" do
-      step (Active swiper { showSession = true } (Swiping (restaurant "a"))) (KeyPressed "ArrowRight")
-        `shouldEqual` Tuple (Active swiper { showSession = true } (Swiping (restaurant "a"))) 0
-      step (Active swiper { showMatches = true } (Swiping (restaurant "a"))) (KeyPressed "ArrowLeft")
-        `shouldEqual` Tuple (Active swiper { showMatches = true } (Swiping (restaurant "a"))) 0
+      step (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) (KeyPressed "ArrowRight")
+        `shouldEqual` Tuple (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) 0
+      step (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) (KeyPressed "ArrowLeft")
+        `shouldEqual` Tuple (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) 0
 
     it "shows the invite link was copied from the session sheet" do
       step (Active swiper (Swiping (restaurant "a"))) LinkCopied
@@ -302,8 +302,8 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       step (Active swiper (Swiping (restaurant "a"))) PreviousPhoto `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 0
 
     it "opens and closes the details, closed again on the next card" do
-      step (Active swiper (Swiping (restaurant "a"))) ToggleDetails `shouldEqual` Tuple (Active swiper { detailsOpen = true } (Swiping (restaurant "a"))) 0
-      step (Active swiper { detailsOpen = true, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
+      step (Active swiper (Swiping (restaurant "a"))) ToggleDetails `shouldEqual` Tuple (Active swiper { sheet = Just DetailsSheet } (Swiping (restaurant "a"))) 0
+      step (Active swiper { sheet = Just DetailsSheet, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
         `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) 0
 
     it "shows everyone's progress as each swipe is saved, not at the next heartbeat" do
@@ -350,7 +350,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
     it "takes back a swipe with Backspace or Z, but not from behind a sheet" do
       snd (step (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) (KeyPressed "Backspace")) `shouldEqual` 1
       snd (step (Active swiper { history = [ nope "a" ] } NoneLeft) (KeyPressed "z")) `shouldEqual` 1
-      snd (step (Active swiper { history = [ nope "a" ], showSession = true } (Swiping (restaurant "b"))) (KeyPressed "z")) `shouldEqual` 0
+      snd (step (Active swiper { history = [ nope "a" ], sheet = Just SessionSheet } (Swiping (restaurant "b"))) (KeyPressed "z")) `shouldEqual` 0
 
     it "starts each new card on its first photo" do
       step (Active swiper { photo = 1, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
@@ -424,7 +424,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
 
     it "opens and closes the list of matches" do
       step (Active swiper (Swiping (restaurant "a"))) ToggleMatches
-        `shouldEqual` Tuple (Active swiper { showMatches = true } (Swiping (restaurant "a"))) 0
+        `shouldEqual` Tuple (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) 0
 
     it "sends a heartbeat from any screen, and keeps the people it hears back" do
       step (Active swiper (Swiping (restaurant "a"))) Heartbeat `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) 1
@@ -479,29 +479,29 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       renders (Active swiper (Swiping (restaurant "a") { category = Just "Pub", moreCategories = [ "Bar", "Cafe" ] })) "Pub</span><span class=\"rounded-lg bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur\">Bar"
     it "shows the rating, distance and whether it's open on the card, and where in its details" do
       renders (Active swiper (Swiping (restaurant "a") { distance = Just 850.0, openNow = Just false })) "<span class=\"whitespace-nowrap\">850 m</span> · <span class=\"whitespace-nowrap\">Closed now</span>"
-      renders (Active swiper { detailsOpen = true } (Swiping (restaurant "a") { distance = Just 1440.0, openNow = Just true, address = Just "1 Main St" })) "1.4 km away · Open now · 1 Main St"
+      renders (Active swiper { sheet = Just DetailsSheet } (Swiping (restaurant "a") { distance = Just 1440.0, openNow = Just true, address = Just "1 Main St" })) "1.4 km away · Open now · 1 Main St"
 
     it "says when a place closes or opens, and its week's hours in the details" do
       let withHours = (restaurant "a") { distance = Just 850.0, openNow = Just false, opening = Just "Opens 5 PM", hours = [ "Wednesday: 5 – 10 PM", "Thursday: Closed" ] }
       renders (Active swiper (Swiping withHours)) "<span class=\"whitespace-nowrap\">Opens 5 PM</span>"
-      renders (Active swiper { detailsOpen = true } (Swiping withHours)) "Wednesday: 5 – 10 PM"
+      renders (Active swiper { sheet = Just DetailsSheet } (Swiping withHours)) "Wednesday: 5 – 10 PM"
       rendersNot (Active swiper (Swiping (restaurant "a") { address = Just "1 Main St" })) "1 Main St"
     it "shows two chips on the card, confirmed vibes first, and all of them in its details" do
       let card = (restaurant "a") { category = Just "Pub", moreCategories = [ "Bar", "Cafe" ], confirmed = [ "patio" ] }
       renders (Active swiper { vibe = [ patio ] } (Swiping card)) "☀️ Patio</span><span class=\"rounded-lg bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur\">Pub</span></div>"
-      renders (Active swiper { vibe = [ patio ], detailsOpen = true } (Swiping card)) ">Cafe<"
+      renders (Active swiper { vibe = [ patio ], sheet = Just DetailsSheet } (Swiping card)) ">Cafe<"
     it "shows the location warning with a way to dismiss it, until it's dismissed" do
       renders (Active swiper { loc = Nothing } (Swiping (restaurant "a"))) "aria-label=\"Dismiss\""
       html <- liftEffect $ render (view (Active swiper { loc = Nothing, warningDismissed = true } (Swiping (restaurant "a"))))
       html `shouldSatisfy` (not <<< contains (Pattern "get your location"))
     it "shows the rating and price of each match in the list" do
-      renders (Active swiper { showMatches = true, matches = [ (restaurant "a") { price = Just "$$" } ] } (Swiping (restaurant "b"))) "Rated 4.0 out of 5\">★ 4.0</span><span>$$"
+      renders (Active swiper { sheet = Just MatchesSheet, matches = [ (restaurant "a") { price = Just "$$" } ] } (Swiping (restaurant "b"))) "Rated 4.0 out of 5\">★ 4.0</span><span>$$"
     it "opens matches in a modal sheet with a close button" do
-      renders (Active swiper { showMatches = true } (Swiping (restaurant "a"))) "role=\"dialog\" aria-modal=\"true\" aria-label=\"0 matches\""
-      renders (Active swiper { showMatches = true } (Swiping (restaurant "a"))) "h-11 w-11 place-items-center rounded-lg text-ink/60 hover:bg-ink/5\" aria-label=\"Close\""
+      renders (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) "role=\"dialog\" aria-modal=\"true\" aria-label=\"0 matches\""
+      renders (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) "h-11 w-11 place-items-center rounded-lg text-ink/60 hover:bg-ink/5\" aria-label=\"Close\""
     it "says how far the search reached and offers to widen it in the session sheet" do
-      renders (Active swiper { showSession = true } (Swiping (restaurant "a"))) "Within 5 km"
-      renders (Active swiper { showSession = true } (Swiping (restaurant "a"))) "Search further (up to 10 km)"
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Within 5 km"
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Search further (up to 10 km)"
       rendersNot (Active swiper (Swiping (restaurant "a"))) "Within 5 km"
     it "shows who's here in the header, even before anyone else joins" do
       renders (Active swiper (Swiping (restaurant "a"))) "aria-label=\"Session: 1 here\""
@@ -510,11 +510,11 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       renders (Active swiper { loc = Nothing, unsent = [ { id: RestaurantId "a", liked: true } ] } (Swiping (restaurant "b"))) "Your swipes are saved"
       rendersNot (Active swiper { loc = Nothing, unsent = [ { id: RestaurantId "a", liked: true } ] } (Swiping (restaurant "b"))) "get your location"
     it "shows the craving with the vibe in the session sheet" do
-      renders (Active swiper { showSession = true, vibe = [ patio ], craving = Just "ramen" } (Swiping (restaurant "a"))) ">“ramen”<"
+      renders (Active swiper { sheet = Just SessionSheet, vibe = [ patio ], craving = Just "ramen" } (Swiping (restaurant "a"))) ">“ramen”<"
     it "offers the invite and a new session in the session sheet" do
-      renders (Active swiper { showSession = true } (Swiping (restaurant "a"))) ">Share invite<"
-      renders (Active swiper { showSession = true, copied = true } (Swiping (restaurant "a"))) ">Link copied!<"
-      renders (Active swiper { showSession = true } (Swiping (restaurant "a"))) ">Start a new session<"
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) ">Share invite<"
+      renders (Active swiper { sheet = Just SessionSheet, copied = true } (Swiping (restaurant "a"))) ">Link copied!<"
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) ">Start a new session<"
     it "slides the toast away after a while or when dismissed, unless a newer one replaced it" do
       let shown id = Just { match: restaurant id, leaving: false }
       step (Active swiper { toast = shown "a" } (Swiping (restaurant "b"))) (HideToast (RestaurantId "a"))
@@ -581,7 +581,7 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       renders (InLobby lobbyAt) ">Under $60 a person<"
       renders (InLobby lobbyAt { vibe { ceiling = Just 30 } }) "bg-brand-500 text-white\">Under $30"
     it "shows the price ceiling with the vibe while swiping, and why nothing's left" do
-      renders (Active swiper { showSession = true, ceiling = Just 30 } (Swiping (restaurant "a"))) ">Under $30<"
+      renders (Active swiper { sheet = Just SessionSheet, ceiling = Just 30 } (Swiping (restaurant "a"))) ">Under $30<"
       renders (Active swiper { ceiling = Just 30 } NoneLeft) "Only places under $30 a person"
       rendersNot (Active swiper NoneLeft) "Only places under"
     it "shows the QR code full screen when tapped" do
@@ -611,20 +611,20 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       rendersNot shown "backdrop-blur\">Veggie"
       rendersNot (Active swiper (Swiping (restaurant "a"))) "backdrop-blur\">Patio"
     it "links to a search for the menu from a card's details" do
-      renders (Active swiper { detailsOpen = true } (Swiping (restaurant "a"))) "search?q=a%20menu"
+      renders (Active swiper { sheet = Just DetailsSheet } (Swiping (restaurant "a"))) "search?q=a%20menu"
     it "shows the reviews under the summary when it's opened, crediting their authors" do
-      let open = Active swiper { detailsOpen = true } (Swiping (restaurant "a"))
+      let open = Active swiper { sheet = Just DetailsSheet } (Swiping (restaurant "a"))
       renders open "Rich broth, fast service."
       renders open "a month ago"
       renders open "https://maps.google.com/contrib/2"
       renders open "Cash only."
       rendersNot (Active swiper (Swiping (restaurant "a"))) "Rich broth, fast service."
-      rendersNot (Active swiper { detailsOpen = true } (Swiping (bare "a") { summary = Just { text: "x", disclosure: Nothing } })) "What people said"
+      rendersNot (Active swiper { sheet = Just DetailsSheet } (Swiping (bare "a") { summary = Just { text: "x", disclosure: Nothing } })) "What people said"
 
     it "previews the summary on tall screens, and shows it with Google's disclosure in a card's details" do
       renders (Active swiper (Swiping (restaurant "a"))) "tall:block\" tabIndex=\"-1\"><span class=\"line-clamp-2\">Bright noodle spot"
-      renders (Active swiper { detailsOpen = true } (Swiping (restaurant "a"))) "Bright noodle spot"
-      renders (Active swiper { detailsOpen = true } (Swiping (restaurant "a"))) "Summarized with Gemini"
+      renders (Active swiper { sheet = Just DetailsSheet } (Swiping (restaurant "a"))) "Bright noodle spot"
+      renders (Active swiper { sheet = Just DetailsSheet } (Swiping (restaurant "a"))) "Summarized with Gemini"
     it "loads Yelp photos straight from their url" do
       renders (Active swiper (Swiping ((restaurant "a") { source = "yelp", photos = [ { name: Nothing, url: Just "https://s3-media1.fl.yelpcdn.com/a.jpg", author: Nothing } ] }))) "src=\"https://s3-media1.fl.yelpcdn.com/a.jpg\""
     it "copes with a place that has no photo, rating or link" do
@@ -661,11 +661,11 @@ main = runSpecAndExitProcess [ consoleReporter ] do
       renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Where are you eating?"
       renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Kelowna, BC, Canada"
       renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [] } }) "Nothing matched"
-      renders (Active swiper { showSession = true, people = [ me, friend, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "2 here · 1 done"
-      renders (Active swiper { showSession = true, people = [ me, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "border-dashed"
-      renders (Active swiper { showSession = true, people = [ me, friend ] } NoneLeft) ">You<"
-      renders (Active swiper { showSession = true, people = [ me, friend ] } NoneLeft) ">Friend 1<"
-      renders (Active swiper { showSession = true, people = [ me, friend ] } NoneLeft) ">12 left<"
-      renders (Active swiper { showSession = true, people = [ me, friend ] } NoneLeft) "width: 20%"
+      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "2 here · 1 done"
+      renders (Active swiper { sheet = Just SessionSheet, people = [ me, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "border-dashed"
+      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">You<"
+      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">Friend 1<"
+      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">12 left<"
+      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) "width: 20%"
       renders (Active swiper { loc = Nothing } (Swiping (restaurant "a"))) "Showing places near where your group started"
       renders (Active swiper NoneLeft) "Start a new session<"

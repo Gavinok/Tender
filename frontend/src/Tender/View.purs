@@ -10,7 +10,7 @@ import Data.Maybe (Maybe(..), isNothing)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.App (Message(..), Model(..), Screen(..), Swiper, canUndo)
+import Tender.App (Message(..), Model(..), Screen(..), Sheet(..), Swiper, canUndo)
 import Tender.Types (Found, photoUrl)
 import Tender.Vibe (Chip)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
@@ -169,8 +169,8 @@ view (Active swiper screen) =
             Matched r -> celebration r Continue
         ]
       <> foldMap (\t -> [ HE.div_ [ toast t { open: ToggleMatches, dismiss: HideToast t.match.id } ] ]) swiper.toast
-      <> (if swiper.showMatches then [ matchesSheet swiper.matches ToggleMatches ] else [])
-      <> (if swiper.showSession then [ sessionSheet swiper ] else [])
-      <> case screen of
-        Swiping r | swiper.detailsOpen -> [ detailsSheet swiper.vibe ToggleDetails r ]
-        _ -> []
+      <> case swiper.sheet, screen of
+        Just MatchesSheet, _ -> [ matchesSheet swiper.matches ToggleMatches ]
+        Just SessionSheet, _ -> [ sessionSheet swiper ]
+        Just DetailsSheet, Swiping r -> [ detailsSheet swiper.vibe ToggleDetails r ]
+        _, _ -> []

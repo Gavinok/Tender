@@ -2,6 +2,7 @@ module Tender.App
   ( Message(..)
   , Model(..)
   , Screen(..)
+  , Sheet(..)
   , locationText
   , Lobby
   , Picker
@@ -56,8 +57,6 @@ type Swiper =
   , upcoming :: Array Restaurant
   -- | Which of the current card's photos is showing
   , photo :: Int
-  -- | Whether the current card's details sheet is open
-  , detailsOpen :: Boolean
   -- | Restaurants someone else in the session liked, shown first and badged
   , othersLiked :: Array RestaurantId
   -- | Restaurants this person liked, newest first, to show when one becomes a match
@@ -67,10 +66,8 @@ type Swiper =
   , people :: Array Person
   -- | Seconds until the next heartbeat, as the backend last said
   , heartbeatIn :: Int
-  -- | Whether the list of matches is open
-  , showMatches :: Boolean
-  -- | Whether the sheet with who's here, the vibe and the invite is open
-  , showSession :: Boolean
+  -- | The sheet over the cards, if one is open
+  , sheet :: Maybe Sheet
   -- | Show that the invite link was just copied
   , copied :: Boolean
   -- | Whether they closed the warning that their location wasn't found
@@ -93,6 +90,28 @@ type Swiper =
   -- | The swipe just taken back, whose card flies back in from its side
   , returned :: Maybe Swipe
   }
+
+-- | The sheets that slide up over the cards, one at a time
+data Sheet
+  -- | The list of matches
+  = MatchesSheet
+  -- | Who's here, the vibe and the invite
+  | SessionSheet
+  -- | Everything about the card in front
+  | DetailsSheet
+
+derive instance Eq Sheet
+derive instance Generic Sheet _
+instance Show Sheet where
+  show = genericShow
+
+-- | Open the sheet, or close it if it's the one open
+toggle :: Sheet -> Maybe Sheet -> Maybe Sheet
+toggle sheet open = if open == Just sheet then Nothing else Just sheet
+
+-- | The details belong to the card in front, so they close when it changes
+withoutDetails :: Maybe Sheet -> Maybe Sheet
+withoutDetails open = if open == Just DetailsSheet then Nothing else open
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -331,7 +350,7 @@ unsaved lobby = lobby.vibeOpen && tidy lobby.draft /= lobby.vibe.craving
 
 -- | Whether a sheet is covering the cards
 sheetOpen :: Swiper -> Boolean
-sheetOpen swiper = swiper.showMatches || swiper.showSession || swiper.detailsOpen
+sheetOpen swiper = isJust swiper.sheet
 
 -- | Show a failed request to the user
 failed :: ApiError -> Message
@@ -401,7 +420,7 @@ swipeCard swiper r liked =
 advance :: Swiper -> Updated
 advance swiper = case uncons swiper.upcoming of
   Nothing -> Active swiper { returned = Nothing } NoneLeft /\ []
-  Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, detailsOpen = false, returned = Nothing } (Swiping head) /\ []
+  Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, sheet = withoutDetails swiper.sheet, returned = Nothing } (Swiping head) /\ []
 
 -- | Mention a match over whatever screen follows
 withToast :: Restaurant -> Updated -> Model
@@ -459,14 +478,12 @@ newSwiper session user loc =
   , widening: false
   , upcoming: []
   , photo: 0
-  , detailsOpen: false
   , othersLiked: []
   , liked: []
   , matches: []
   , people: []
   , heartbeatIn: 10
-  , showMatches: false
-  , showSession: false
+  , sheet: Nothing
   , copied: false
   , toast: Nothing
   , unsent: []
@@ -490,16 +507,20 @@ keyMessage model key = case model, key of
     | isJust lobby.picker -> Just ClosePicker
     | lobby.vibeOpen -> Just CloseVibe
   Active _ (Matched _), "Escape" -> Just Continue
-  Active swiper screen, "Escape"
-    | swiper.showMatches -> Just ToggleMatches
-    | swiper.showSession -> Just ToggleSession
-    | swiper.detailsOpen, Swiping _ <- screen -> Just ToggleDetails
+  Active swiper _, "Escape" -> closing <$> swiper.sheet
   Active swiper _, _ | sheetOpen swiper -> Nothing
   Active _ _, "Backspace" -> Just Undo
   Active _ _, "z" -> Just Undo
   Active _ (Swiping _), "ArrowRight" -> Just Like
   Active _ (Swiping _), "ArrowLeft" -> Just Dislike
   _, _ -> Nothing
+
+-- | The message that closes the sheet
+closing :: Sheet -> Message
+closing = case _ of
+  MatchesSheet -> ToggleMatches
+  SessionSheet -> ToggleSession
+  DetailsSheet -> ToggleDetails
 
 -- | Initial state of the app
 init :: Model
@@ -717,7 +738,7 @@ update model = case model, _ of
   Active swiper (Swiping r), NextPhoto ->
     Active swiper { photo = min (swiper.photo + 1) (max 0 (length r.photos - 1)) } (Swiping r) /\ []
   Active swiper (Swiping r), ToggleDetails ->
-    Active swiper { detailsOpen = not swiper.detailsOpen } (Swiping r) /\ []
+    Active swiper { sheet = toggle DetailsSheet swiper.sheet } (Swiping r) /\ []
   Active swiper (Swiping r), PreviousPhoto ->
     Active swiper { photo = max 0 (swiper.photo - 1) } (Swiping r) /\ []
   -- Taking back the newest swipe. Not optimistic: the card comes back once
@@ -744,7 +765,7 @@ update model = case model, _ of
           , waiting = false
           , returned = Just swipe
           , photo = 0
-          , detailsOpen = false
+          , sheet = withoutDetails swiper.sheet
           }
         (Swiping swipe.restaurant)
         /\ []
@@ -791,12 +812,12 @@ update model = case model, _ of
   Active swiper screen, ToastGone id | map (\t -> t.match.id) swiper.toast == Just id ->
     Active swiper { toast = Nothing } screen /\ []
   Active swiper screen, ToggleSession ->
-    Active swiper { showSession = not swiper.showSession } screen /\ []
+    Active swiper { sheet = toggle SessionSheet swiper.sheet } screen /\ []
   Active swiper screen, DismissWarning ->
     Active swiper { warningDismissed = true } screen /\ []
 
   Active swiper screen, ToggleMatches ->
-    Active swiper { showMatches = not swiper.showMatches } screen /\ []
+    Active swiper { sheet = toggle MatchesSheet swiper.sheet } screen /\ []
 
   -- Anything else is a stale message, e.g. from a double click
   _, _ -> model /\ []
