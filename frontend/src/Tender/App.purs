@@ -32,7 +32,7 @@ import Effect.Class (liftEffect)
 import Data.Tuple (Tuple)
 import Data.Tuple.Nested ((/\))
 import Flame (Update)
-import Tender.Api (ApiError(..), PresenceResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, UndoResponse, undo)
+import Tender.Api (ApiError(..), PresenceResponse, RestaurantsResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, UndoResponse, undo)
 import Data.Int (toNumber)
 import Tender.Vibe (Chip, Vibe)
 import Tender.Swipe (flyOut)
@@ -200,8 +200,9 @@ data Message
   -- | Skip past the current match and keep swiping
   | Continue
   -- | The restaurants in the new ring after searching further while swiping
-  | Widened { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, radius :: Number, maxRadius :: Number }
-  | Loaded { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, radius :: Number, maxRadius :: Number }
+  | Widened RestaurantsResponse
+  -- | The restaurants from the first search, or from searching again once none were left
+  | Loaded RestaurantsResponse
   | SearchFurther
   | NextPhoto
   | PreviousPhoto
