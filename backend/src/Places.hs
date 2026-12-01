@@ -18,7 +18,7 @@ module Places (
 
 import Control.Applicative ((<|>))
 import Control.Concurrent.Async (mapConcurrently)
-import Control.Monad ((>=>))
+import Control.Monad (filterM, (>=>))
 import Data.Aeson (Value, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types qualified as AT
@@ -117,7 +117,7 @@ field asked for, and rating, priceLevel and priceRange put this in the
 Enterprise SKU.
 -}
 fieldMask :: BS.ByteString
-fieldMask = "places.id,places.displayName,places.location,places.rating,places.priceLevel,places.priceRange,places.googleMapsUri,places.shortFormattedAddress,places.currentOpeningHours.openNow,places.currentOpeningHours.nextOpenTime,places.currentOpeningHours.nextCloseTime,places.currentOpeningHours.weekdayDescriptions,places.utcOffsetMinutes,places.primaryTypeDisplayName,places.types,places.photos,places.generativeSummary,places.editorialSummary,places.reviews," <> attributeFields
+fieldMask = "places.id,places.displayName,places.location,places.rating,places.priceLevel,places.priceRange,places.googleMapsUri,places.shortFormattedAddress,places.currentOpeningHours.openNow,places.businessStatus,places.currentOpeningHours.nextOpenTime,places.currentOpeningHours.nextCloseTime,places.currentOpeningHours.weekdayDescriptions,places.utcOffsetMinutes,places.primaryTypeDisplayName,places.types,places.photos,places.generativeSummary,places.editorialSummary,places.reviews," <> attributeFields
 
 -- | The attributes the chips can be confirmed by, in the same billing tier as the summaries
 attributeFields :: BS.ByteString
@@ -281,8 +281,11 @@ fromToday now offset week
 parsePlaces :: UTCTime -> Value -> AT.Parser [Restaurant]
 parsePlaces now = withObject "SearchNearbyResponse" $ \o ->
     -- Google leaves the field out when nothing is found
-    o .:? "places" .!= [] >>= traverse place
+    o .:? "places" .!= [] >>= filterM operating >>= traverse place
   where
+    -- Places closed for now or for good are left out. Google leaves the
+    -- status out for some, which are kept.
+    operating = withObject "Place" $ \p -> maybe True (== ("OPERATIONAL" :: Text)) <$> p .:? "businessStatus"
     place = withObject "Place" $ \p -> do
         found <- p .:? "photos" .!= []
         primary <- p .:? "primaryTypeDisplayName" >>= traverse (.: "text")

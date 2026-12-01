@@ -172,8 +172,17 @@ main = hspec $ do
             opening True Nothing Nothing `shouldBe` Nothing
         it "treats a response with no places as an empty list" $
             parse "{}" `shouldBe` Right []
+        it "leaves out places closed for now or for good, keeping ones with no status" $ do
+            let at i status = "{\"id\": \"" <> i <> "\", \"displayName\": {\"text\": \"" <> i <> "\"}, \"location\": {\"latitude\": 1, \"longitude\": 2}" <> status <> "}"
+                status s = ", \"businessStatus\": \"" <> s <> "\""
+                body = "{\"places\": [" <> L8.intercalate "," [at "open" (status "OPERATIONAL"), at "shut" (status "CLOSED_PERMANENTLY"), at "away" (status "CLOSED_TEMPORARILY"), at "quiet" ""] <> "]}"
+            map name <$> parse body `shouldBe` Right ["open", "quiet"]
 
     describe "parseYelp" $ do
+        it "leaves out businesses that have closed" $ do
+            let at i closed = "{\"id\": \"" <> i <> "\", \"name\": \"" <> i <> "\", \"coordinates\": {\"latitude\": 1, \"longitude\": 2}" <> closed <> "}"
+                body = "{\"businesses\": [" <> L8.intercalate "," [at "open" ", \"is_closed\": false", at "shut" ", \"is_closed\": true", at "quiet" ""] <> "]}"
+            map name <$> parseWith parseYelp body `shouldBe` Right ["open", "quiet"]
         it "reads a business, treating an empty image as no photo" $
             parseWith
                 parseYelp
