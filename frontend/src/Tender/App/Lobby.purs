@@ -6,12 +6,12 @@ module Tender.App.Lobby
 import Prelude
 
 import Data.Array (elem, filter, null, snoc)
-import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing)
 import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
 import Tender.Effects (Effect(..), Updated, copiedFor, placeChangedFor, pollEvery)
 import Tender.Message (Message(..))
-import Tender.Model (Lobby, Model(..), newPicker, tidy, toPlace, unsaved)
+import Tender.Model (Lobby, LobbySheet(..), Model(..), newPicker, tidy, toPlace, toggle, unsaved)
 
 -- | Waiting in the lobby: the vibe, the place, the invite, then starting
 inLobby :: Lobby -> Message -> Updated
@@ -48,42 +48,42 @@ inLobby lobby@{ session, vibe } = case _ of
   -- iPhones tapping a button leaves the cursor in the box.
   PickChip id | not lobby.vibe.locked ->
     let
-      picked /\ effects = inLobby lobby { draft = "" } (ToggleChip id)
+      picked /\ effects = inLobby lobby { vibeBox = "" <$ lobby.vibeBox } (ToggleChip id)
     in
       picked /\ (effects <> [ LeaveVibeBox ])
-  OpenVibe | not lobby.vibe.locked && not lobby.vibeOpen ->
-    InLobby lobby { vibeOpen = true, draft = fromMaybe "" lobby.vibe.craving } /\ []
-  DraftCraving typed -> InLobby lobby { draft = typed } /\ []
-  SaveCraving | unsaved lobby ->
-    InLobby lobby { vibe = lobby.vibe { craving = tidy lobby.draft } }
-      /\ [ StoreCraving session lobby.draft ]
+  OpenVibe | not lobby.vibe.locked && isNothing lobby.vibeBox ->
+    InLobby lobby { vibeBox = Just (fromMaybe "" lobby.vibe.craving) } /\ []
+  DraftCraving typed -> InLobby lobby { vibeBox = Just typed } /\ []
+  SaveCraving | Just typed <- unsaved lobby ->
+    InLobby lobby { vibe = lobby.vibe { craving = tidy typed } }
+      /\ [ StoreCraving session typed ]
   CloseVibe ->
     let
       saved /\ effects = inLobby lobby SaveCraving
     in
       case saved of
-        InLobby l -> InLobby l { vibeOpen = false } /\ (effects <> [ LeaveVibeBox ])
+        InLobby l -> InLobby l { vibeBox = Nothing } /\ (effects <> [ LeaveVibeBox ])
         other -> other /\ effects
   ShareInvite -> InLobby lobby /\ [ ShareLink session ]
   LinkCopied ->
     InLobby lobby { copied = true } /\ [ After copiedFor HideCopied ]
   HideCopied -> InLobby lobby { copied = false } /\ []
-  ToggleQR -> InLobby lobby { bigQR = not lobby.bigQR } /\ []
+  ToggleQR -> InLobby lobby { sheet = toggle BigQR lobby.sheet } /\ []
   -- Join the session and find where to search from: the chosen place, or
   -- the user's location. Without either the user still joins and gets the
   -- session's location. A craving still being typed is saved first, so the
   -- search uses it.
   StartSwiping ->
-    InLobby lobby /\ [ Join { session, craving: if unsaved lobby then Just lobby.draft else Nothing, place: vibe.place } ]
+    InLobby lobby /\ [ Join { session, craving: unsaved lobby, place: vibe.place } ]
   -- Choosing where the group is eating, from the lobby or when there's no location
-  OpenPicker | not lobby.vibe.locked -> InLobby lobby { picker = Just newPicker } /\ []
+  OpenPicker | not lobby.vibe.locked -> InLobby lobby { sheet = Just (PlacePicker newPicker) } /\ []
   ChoosePlace f | not lobby.vibe.locked ->
     let
       place = toPlace f
     in
-      InLobby lobby { picker = Nothing, vibe = lobby.vibe { place = Just place } }
+      InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Just place } }
         /\ [ StorePlace session (Just place) ]
   ClearPlace | not lobby.vibe.locked ->
-    InLobby lobby { picker = Nothing, vibe = lobby.vibe { place = Nothing } }
+    InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Nothing } }
       /\ [ StorePlace session Nothing ]
   _ -> InLobby lobby /\ []

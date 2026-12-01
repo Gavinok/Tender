@@ -10,7 +10,7 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..))
-import Tender.Model (Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
@@ -119,11 +119,11 @@ spec = do
       renders (InLobby picked) "placeholder=\"Anything else?\""
     it "shows the saved craving in the box first, or what's being typed while it's open" do
       renders (InLobby lobbyAt { vibe { craving = Just "ramen" } }) ">“ramen”<"
-      renders (InLobby lobbyAt { vibe { craving = Just "ramen" }, vibeOpen = true, draft = "tac" }) "value=\"tac\""
+      renders (InLobby lobbyAt { vibe { craving = Just "ramen" }, vibeBox = Just "tac" }) "value=\"tac\""
     it "filters the suggestions by what's typed while the box is open" do
-      renders (InLobby lobbyAt { vibeOpen = true, draft = "veg" }) ">🥦 Veggie</button>"
-      rendersNot (InLobby lobbyAt { vibeOpen = true, draft = "veg" }) ">☀️ Patio</button>"
-      renders (InLobby lobbyAt { vibeOpen = true, draft = "veg" }) ">Done<"
+      renders (InLobby lobbyAt { vibeBox = Just "veg" }) ">🥦 Veggie</button>"
+      rendersNot (InLobby lobbyAt { vibeBox = Just "veg" }) ">☀️ Patio</button>"
+      renders (InLobby lobbyAt { vibeBox = Just "veg" }) ">Done<"
     it "locks the vibe box once someone starts swiping" do
       renders (InLobby lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "Locked in"
       rendersNot (InLobby lobbyAt { vibe { chips = [ "patio" ], locked = true } }) "aria-label=\"Suggestions\""
@@ -138,7 +138,7 @@ spec = do
       renders (Active swiper { ceiling = Just 30 } NoneLeft) "Only places under $30 a person"
       rendersNot (Active swiper NoneLeft) "Only places under"
     it "shows the QR code full screen when tapped" do
-      renders (InLobby lobbyAt { bigQR = true }) "Tap to close"
+      renders (InLobby lobbyAt { sheet = Just BigQR }) "Tap to close"
     it "shows the restaurant while swiping" do
       renders (Active swiper (Swiping (restaurant "Pho Real"))) "Pho Real"
       renders (Active swiper (Swiping (restaurant "Pho Real"))) "aria-label=\"0 matches\""
@@ -204,16 +204,16 @@ spec = do
       renders (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) ">Kelowna<"
       renders (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) ">Change<"
       rendersNot (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) "Use our locations"
-      renders (InLobby lobbyAt { vibe { place = Just kelownaPlace }, picker = Just blankPicker }) ">Use our locations<"
-      rendersNot (InLobby lobbyAt { picker = Just blankPicker }) "Use our locations"
-      rendersNot (InLobby lobbyAt { picker = Just blankPicker }) ">Cancel<"
+      renders (InLobby lobbyAt { vibe { place = Just kelownaPlace }, sheet = Just (PlacePicker blankPicker) }) ">Use our locations<"
+      rendersNot (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) "Use our locations"
+      rendersNot (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) ">Cancel<"
       renders (InLobby lobbyAt { vibe { locked = true } }) "· Locked in"
       rendersNot (InLobby lobbyAt { vibe { locked = true } }) "Somewhere else?"
       renders (InLobby lobbyAt { vibe { place = Just kelownaPlace }, placeChanged = true }) "Someone set the place to Kelowna"
       renders (InLobby lobbyAt { placeChanged = true }) "Someone switched back to your own locations"
-      renders (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [ kelowna ] } }) "Where are you eating?"
-      renders (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [ kelowna ] } }) "Kelowna, BC, Canada"
-      renders (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [] } }) "Nothing matched"
+      renders (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [ kelowna ] }) }) "Where are you eating?"
+      renders (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [ kelowna ] }) }) "Kelowna, BC, Canada"
+      renders (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [] }) }) "Nothing matched"
       renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "2 here · 1 done"
       renders (Active swiper { sheet = Just SessionSheet, people = [ me, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "border-dashed"
       renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">You<"

@@ -31,7 +31,7 @@ import Tender.App.Session (inSession)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), Updated, firstHeartbeat)
 import Tender.Message (Message(..))
-import Tender.Model (Lookup(..), Model(..), NoLocation, Screen(..), Sheet(..), newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker, looking, shownResults)
+import Tender.Model (LobbySheet(..), Lookup(..), Model(..), NoLocation, Screen(..), Sheet(..), newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker, looking, shownResults)
 import Tender.Run (run)
 
 -- | What went wrong finding the user's location, and what they can do
@@ -50,10 +50,11 @@ locationText = case _ of
 -- | reach past an open sheet.
 keyMessage :: Model -> String -> Maybe Message
 keyMessage model key = case model, key of
-  InLobby lobby, "Escape"
-    | lobby.bigQR -> Just ToggleQR
-    | isJust lobby.picker -> Just ClosePicker
-    | lobby.vibeOpen -> Just CloseVibe
+  InLobby lobby, "Escape" -> case lobby.sheet, lobby.vibeBox of
+    Just BigQR, _ -> Just ToggleQR
+    Just (PlacePicker _), _ -> Just ClosePicker
+    Nothing, Just _ -> Just CloseVibe
+    Nothing, Nothing -> Nothing
   Active _ (Matched _), "Escape" -> Just Continue
   Active swiper _, "Escape" -> closing <$> swiper.sheet
   Active swiper _, _ | sheetOpen swiper -> Nothing

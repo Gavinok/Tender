@@ -5,6 +5,7 @@ module Tender.Model
   , Screen(..)
   , Sheet(..)
   , Lobby
+  , LobbySheet(..)
   , NoLocation
   , Picker
   , Lookup(..)
@@ -108,7 +109,7 @@ instance Show Sheet where
   show = genericShow
 
 -- | Open the sheet, or close it if it's the one open
-toggle :: Sheet -> Maybe Sheet -> Maybe Sheet
+toggle :: ∀ a. Eq a => a -> Maybe a -> Maybe a
 toggle sheet open = if open == Just sheet then Nothing else Just sheet
 
 -- | The details belong to the card in front, so they close when it changes
@@ -146,17 +147,26 @@ type Lobby =
   -- | Show that the link was just copied
   , copied :: Boolean
   , vibe :: Vibe
-  -- | Open while someone is choosing where the group is eating
-  , picker :: Maybe Picker
-  -- | Whether the QR code is shown full screen, for scanning across a table
-  , bigQR :: Boolean
+  -- | What covers the lobby, if anything
+  , sheet :: Maybe LobbySheet
   -- | Someone else just changed where the group is eating, so it's pointed out
   , placeChanged :: Boolean
-  -- | Whether the vibe box is open, showing the chips as suggestions
-  , vibeOpen :: Boolean
-  -- | The craving as it's being typed, saved on Enter, Done or leaving the box
-  , draft :: String
+  -- | The craving as it's typed while the vibe box is open, which shows the
+  -- | chips as suggestions. Saved on Enter, Done or leaving the box.
+  , vibeBox :: Maybe String
   }
+
+-- | What covers the lobby: one at a time, as each covers the other's button
+data LobbySheet
+  -- | The QR code full screen, for scanning across a table
+  = BigQR
+  -- | Choosing where the group is eating
+  | PlacePicker Picker
+
+derive instance Eq LobbySheet
+derive instance Generic LobbySheet _
+instance Show LobbySheet where
+  show = genericShow
 
 -- | Looking up where the group is eating
 type Picker = { query :: String, lookup :: Lookup }
@@ -231,9 +241,11 @@ markMatched history = case uncons history of
 tidy :: String -> Maybe String
 tidy typed = if trim typed == "" then Nothing else Just (trim typed)
 
--- | Whether the vibe box has a craving typed that isn't saved yet
-unsaved :: Lobby -> Boolean
-unsaved lobby = lobby.vibeOpen && tidy lobby.draft /= lobby.vibe.craving
+-- | What is typed in the vibe box, if it differs from the saved craving
+unsaved :: Lobby -> Maybe String
+unsaved lobby = case lobby.vibeBox of
+  Just typed | tidy typed /= lobby.vibe.craving -> Just typed
+  _ -> Nothing
 
 -- | Whether a sheet is covering the cards
 sheetOpen :: Swiper -> Boolean
@@ -244,14 +256,18 @@ newPicker = { query: "", lookup: NotLooked }
 
 pickerOf :: Model -> Maybe Picker
 pickerOf = case _ of
-  InLobby lobby -> lobby.picker
+  InLobby { sheet: Just (PlacePicker p) } -> Just p
   NeedLocation n -> n.picker
   _ -> Nothing
 
 -- | Change the open picker, wherever it is
 withPicker :: Model -> (Maybe Picker -> Maybe Picker) -> Model
 withPicker model f = case model of
-  InLobby lobby -> InLobby lobby { picker = f lobby.picker }
+  InLobby lobby -> InLobby lobby
+    { sheet = case lobby.sheet of
+        Just (PlacePicker p) -> PlacePicker <$> f (Just p)
+        other -> maybe other (Just <<< PlacePicker) (f Nothing)
+    }
   NeedLocation n -> NeedLocation n { picker = f n.picker }
   _ -> model
 
@@ -283,11 +299,9 @@ newLobby session link =
   , link
   , copied: false
   , vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [] }
-  , picker: Nothing
-  , bigQR: false
+  , sheet: Nothing
   , placeChanged: false
-  , vibeOpen: false
-  , draft: ""
+  , vibeBox: Nothing
   }
 
 -- | Just joined, before the first search says what there is to swipe on

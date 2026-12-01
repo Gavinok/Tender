@@ -11,7 +11,7 @@ import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor)
 import Tender.Message (Message(..))
-import Tender.Model (Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Test.Fixtures (blankPicker, decided, friend, here, kelowna, kelownaPlace, likedWithMatches, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, veggie, withMatches, withPeople, yes)
 import Test.Spec (Spec, describe, it)
@@ -93,10 +93,10 @@ spec = do
       fst (step (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
         `shouldEqual` Active swiper (Swiping (restaurant "a"))
 
-    it "opens the lobby's big QR code, and closes it, then the place lookup, with Escape" do
-      step (InLobby lobbyAt) ToggleQR `shouldEqual` Tuple (InLobby lobbyAt { bigQR = true }) []
-      fst (step (InLobby lobbyAt { picker = Just blankPicker, bigQR = true }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt { picker = Just blankPicker }
-      fst (step (InLobby lobbyAt { picker = Just blankPicker }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
+    it "opens the lobby's big QR code, and closes it or the place lookup with Escape" do
+      step (InLobby lobbyAt) ToggleQR `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just BigQR }) []
+      fst (step (InLobby lobbyAt { sheet = Just BigQR }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
+      fst (step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
 
     it "opens and closes the session sheet" do
       step (Active swiper (Swiping (restaurant "a"))) ToggleSession
@@ -146,26 +146,26 @@ spec = do
       locationText TimedOut `shouldSatisfy` contains (Pattern "too long")
 
     it "opens the picker in the lobby until it's locked" do
-      step (InLobby lobbyAt) OpenPicker `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker }) []
+      step (InLobby lobbyAt) OpenPicker `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) []
       step (InLobby lobbyAt { vibe { locked = true } }) OpenPicker `shouldEqual` Tuple (InLobby lobbyAt { vibe { locked = true } }) []
-      step (InLobby lobbyAt { picker = Just blankPicker }) ClosePicker `shouldEqual` Tuple (InLobby lobbyAt) []
+      step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) ClosePicker `shouldEqual` Tuple (InLobby lobbyAt) []
 
     it "looks up what was typed once it's long enough" do
-      step (InLobby lobbyAt { picker = Just blankPicker }) (PlaceQuery "K")
-        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "K" } }) []
+      step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) (PlaceQuery "K")
+        `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { query = "K" }) }) []
       -- The backend says if it's too short, so even one letter is sent
-      step (InLobby lobbyAt { picker = Just blankPicker { query = "K" } }) FindPlaces
-        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "K", lookup = Looking Nothing } }) [ LookUpPlaces "K" ]
-      step (InLobby lobbyAt { picker = Just blankPicker { query = "Kelowna" } }) FindPlaces
-        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "Kelowna", lookup = Looking Nothing } }) [ LookUpPlaces "Kelowna" ]
-      step (InLobby lobbyAt { picker = Just blankPicker { lookup = Looking Nothing } }) (PlacesFound (Right [ kelowna ]))
-        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [ kelowna ] } }) []
+      step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { query = "K" }) }) FindPlaces
+        `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { query = "K", lookup = Looking Nothing }) }) [ LookUpPlaces "K" ]
+      step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { query = "Kelowna" }) }) FindPlaces
+        `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { query = "Kelowna", lookup = Looking Nothing }) }) [ LookUpPlaces "Kelowna" ]
+      step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Looking Nothing }) }) (PlacesFound (Right [ kelowna ]))
+        `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [ kelowna ] }) }) []
 
     it "shares the chosen place with the session, and can go back to locations" do
-      step (InLobby lobbyAt { picker = Just blankPicker }) (ChoosePlace kelowna)
+      step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) (ChoosePlace kelowna)
         `shouldEqual` Tuple (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) [ StorePlace (SessionId "s") (Just kelownaPlace) ]
       step (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) ClearPlace `shouldEqual` Tuple (InLobby lobbyAt) [ StorePlace (SessionId "s") Nothing ]
-      step (InLobby lobbyAt { vibe { place = Just kelownaPlace }, picker = Just blankPicker }) ClearPlace `shouldEqual` Tuple (InLobby lobbyAt) [ StorePlace (SessionId "s") Nothing ]
+      step (InLobby lobbyAt { vibe { place = Just kelownaPlace }, sheet = Just (PlacePicker blankPicker) }) ClearPlace `shouldEqual` Tuple (InLobby lobbyAt) [ StorePlace (SessionId "s") Nothing ]
 
     it "points out a place someone else changed, then stops" do
       step (InLobby lobbyAt) (VibePolled lobbyAt.vibe { place = Just kelownaPlace })
@@ -256,27 +256,27 @@ spec = do
 
     it "opens the vibe box with the saved craving to edit, and saves what's typed" do
       step (InLobby lobbyAt { vibe { craving = Just "ramen" } }) OpenVibe
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "ramen" }, vibeOpen = true, draft = "ramen" }) []
-      step (InLobby lobbyAt { vibeOpen = true }) (DraftCraving "tacos")
-        `shouldEqual` Tuple (InLobby lobbyAt { vibeOpen = true, draft = "tacos" }) []
-      step (InLobby lobbyAt { vibeOpen = true, draft = " tacos " }) SaveCraving
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = " tacos " }) [ StoreCraving (SessionId "s") " tacos " ]
-      step (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = "tacos" }) SaveCraving
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeOpen = true, draft = "tacos" }) []
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "ramen" }, vibeBox = Just "ramen" }) []
+      step (InLobby lobbyAt { vibeBox = Just "" }) (DraftCraving "tacos")
+        `shouldEqual` Tuple (InLobby lobbyAt { vibeBox = Just "tacos" }) []
+      step (InLobby lobbyAt { vibeBox = Just " tacos " }) SaveCraving
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeBox = Just " tacos " }) [ StoreCraving (SessionId "s") " tacos " ]
+      step (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeBox = Just "tacos" }) SaveCraving
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, vibeBox = Just "tacos" }) []
       step (InLobby lobbyAt { vibe { locked = true } }) OpenVibe `shouldEqual` Tuple (InLobby lobbyAt { vibe { locked = true } }) []
 
     it "closes the vibe box with Done or Escape, saving what's typed" do
-      step (InLobby lobbyAt { vibeOpen = true, draft = "tacos" }) CloseVibe
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" }, draft = "tacos" }) [ StoreCraving (SessionId "s") "tacos", LeaveVibeBox ]
-      fst (step (InLobby lobbyAt { vibeOpen = true }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
+      step (InLobby lobbyAt { vibeBox = Just "tacos" }) CloseVibe
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" } }) [ StoreCraving (SessionId "s") "tacos", LeaveVibeBox ]
+      fst (step (InLobby lobbyAt { vibeBox = Just "" }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
 
     it "takes a picked suggestion in place of what was typed" do
-      step (InLobby lobbyAt { vibeOpen = true, draft = "pat" }) (PickChip "patio")
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { chips = [ "patio" ] }, vibeOpen = true }) [ StoreChips (SessionId "s") [ "patio" ], LeaveVibeBox ]
+      step (InLobby lobbyAt { vibeBox = Just "pat" }) (PickChip "patio")
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { chips = [ "patio" ] }, vibeBox = Just "" }) [ StoreChips (SessionId "s") [ "patio" ], LeaveVibeBox ]
 
     it "keeps what's being typed when the lobby checks the vibe again" do
-      step (InLobby lobbyAt { vibeOpen = true, draft = "tac" }) (VibePolled lobbyAt.vibe { craving = Just "sushi" })
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "sushi" }, vibeOpen = true, draft = "tac" }) [ After pollEvery PollVibe ]
+      step (InLobby lobbyAt { vibeBox = Just "tac" }) (VibePolled lobbyAt.vibe { craving = Just "sushi" })
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "sushi" }, vibeBox = Just "tac" }) [ After pollEvery PollVibe ]
 
     it "sets the price ceiling at once and saves it, until swiping starts" do
       step (InLobby lobbyAt) (SetCeiling (Just 30)) `shouldEqual` Tuple (InLobby lobbyAt { vibe { ceiling = Just 30 } }) [ StoreCeiling (SessionId "s") (Just 30) ]
