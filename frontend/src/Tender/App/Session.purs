@@ -6,7 +6,7 @@ module Tender.App.Session
 
 import Prelude
 
-import Data.Array (cons, drop, elem, filter, head, length, null, snoc, uncons)
+import Data.Array (cons, drop, elem, filter, head, length, notElem, null, snoc, uncons)
 import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
 import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
@@ -128,7 +128,7 @@ inSession swiper screen = case _ of
             Swiping r -> [ r.id ]
             _ -> []
           grown = swiper
-            { upcoming = swiper.upcoming <> likedFirst found.othersLiked (filter (\r -> not (elem r.id held)) found.restaurants)
+            { upcoming = swiper.upcoming <> likedFirst found.othersLiked (filter (\r -> notElem r.id held) found.restaurants)
             , othersLiked = found.othersLiked
             , reach = reachOf found
             , searching = afterGettingMore
