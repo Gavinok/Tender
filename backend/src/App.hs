@@ -111,6 +111,8 @@ data Limits = Limits
     -- ^ Places our searches returned lately; photos are only served for these
     , heartbeatsPerUser :: Counter
     -- ^ Presence heartbeats, by user id: people on the same wifi share an address
+    , vibeChangesPerSession :: Counter
+    -- ^ Changing the vibe while swiping, by session: each change is a new search for everyone
     }
 
 -- | Read from TENDER_MAX_SEARCHES_PER_DAY and TENDER_MAX_PHOTOS_PER_DAY, or defaults
@@ -135,6 +137,7 @@ newLimitsWith searches photos = do
         <*> newRecent (6 * hour)
         -- One every 10 seconds is expected; this allows bursts
         <*> newCounter (Limit 60 30)
+        <*> newCounter (Limit hour 3)
 
 {- | Spend from a visitor's and the site's allowance. Says why not when
 either has run out.
@@ -257,11 +260,12 @@ numberSetting name def = do
         Just v -> maybe (die (name ++ " should be a whole number, not " ++ show v)) pure (readMaybe v)
 
 -- | Messages the frontend shows as they are, named so the tests check the same words
-visitorLimitReached, siteLimitReached, sessionFull, noLocationYet :: Text
+visitorLimitReached, siteLimitReached, sessionFull, noLocationYet, vibeChangedTooOften :: Text
 visitorLimitReached = "You've hit Tender's limit for now. Try again in an hour."
 siteLimitReached = "Tender has hit its daily limit. Try again tomorrow."
 sessionFull = "This session is full"
 noLocationYet = "Nobody else in this session has shared their location yet."
+vibeChangedTooOften = "The vibe has changed a lot lately. Try again in a while."
 
 -- | Respond with an error status and a message the frontend can show
 errorResponse :: Status -> Text -> ActionM ()
@@ -356,10 +360,10 @@ app env = do
                 ok <- liftIO $ trySpend (heartbeatsPerUser (envLimits env)) (U.userIdText uid) 1
                 unless ok $ errorResponse status429 "Too many heartbeats" >> finish
                 liftIO $ seenNow (envPresence env) uid
-                (members, matches) <- liftIO $ db $ \c -> (,) <$> sessionMembers c (U.session u) <*> matchesFor c u
+                (members, matches, rev) <- liftIO $ db $ \c -> (,,) <$> sessionMembers c (U.session u) <*> matchesFor c u <*> vibeRev c (U.session u)
                 (now, seenBy) <- liftIO $ lookupAll (envPresence env)
                 let everyone = people now uid members seenBy
-                json (PresenceResponse everyone matches (nextHeartbeatFor everyone))
+                json (PresenceResponse everyone matches (nextHeartbeatFor everyone) rev)
 
     -- The session's vibe chips, and whether swiping has started and locked them
     get "/api/vibe/:session" $ do
@@ -393,6 +397,23 @@ app env = do
             (Nothing, _) -> errorResponse status400 "Invalid session"
             (_, Nothing) -> errorResponse status400 "Not a price on offer"
             (Just s, Just most) -> spendWrite env >> liftIO (db $ \c -> setCeiling c s most >> lobbyState c s) >>= json
+
+    -- Changing the vibe while swiping: everyone's next search uses it. Each
+    -- change is a new search for everyone, so a session gets a few an hour.
+    post "/api/wanted/:session" $ do
+        sessionText <- pathParam "session"
+        WantedRequest ids typed dollars <- jsonData
+        case (U.sessionFromText sessionText, traverse chipFromId ids, craving typed, traverse ceilingOf dollars) of
+            (Nothing, _, _, _) -> errorResponse status400 "Invalid session"
+            (_, Nothing, _, _) -> errorResponse status400 "Unknown vibe"
+            (_, _, Left why, _) -> errorResponse status400 why
+            (_, _, _, Nothing) -> errorResponse status400 "Not a price on offer"
+            (Just s, Just chips, Right wanted, Just most) -> do
+                spendWrite env
+                ok <- liftIO $ trySpend (vibeChangesPerSession (envLimits env)) (U.sessionIdText s) 1
+                unless ok $ errorResponse status429 vibeChangedTooOften >> finish
+                rev <- liftIO $ db $ \c -> changeWanted c s chips wanted most
+                json (WantedResponse chips wanted most rev)
 
     -- Where the group is eating, shared and locked like the vibe
     post "/api/place/:session" $ do
@@ -431,11 +452,11 @@ app env = do
             Just u -> do
                 -- One transaction, so these all come from the same moment. It writes
                 -- (the location, a wider radius), so it takes the write lock up front.
-                (located, (chips, _), (wanted, most), radius, decided) <- liftIO $ db $ \c -> withImmediateTransaction c $ do
+                (located, (chips, _), (wanted, most), radius, (decided, rev)) <- liftIO $ db $ \c -> withImmediateTransaction c $ do
                     let s = U.session u
                     l <- sessionLocation c s here
                     radius <- maybe (sessionRadius c s) (widenSearch c s) wider
-                    (l,,,radius,) <$> getVibe c s <*> ((,) <$> getCraving c s <*> getCeiling c s) <*> decidedBy c uid
+                    (l,,,radius,) <$> getVibe c s <*> ((,) <$> getCraving c s <*> getCeiling c s) <*> ((,) <$> decidedBy c uid <*> vibeRev c s)
                 l <- maybe (errorResponse status409 noLocationYet >> finish) pure located
                 -- Searching further only needs the ring outside what the person saw
                 let inner = maybe 0 (min radius) wider
@@ -455,7 +476,7 @@ app env = do
                         -- Leaving out ones this person already decided on, e.g. before a reload
                         let shown = likedFirst (Set.fromList others) (filter ((`Set.notMember` Set.fromList decided) . R.restaurantId) rs)
                         liftIO $ dealtNow (envPresence env) uid (map R.restaurantId shown)
-                        json (RestaurantsResponse shown others chips wanted most radius maxRadius)
+                        json (RestaurantsResponse shown others chips wanted most radius maxRadius rev)
 
     -- Redirects to the photo with the given resource name, so the key stays here
     get "/api/photo" $ do

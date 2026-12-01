@@ -1,6 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 
-module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
+module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, vibeRev, changeWanted, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
 
 import Control.Applicative ((<|>))
 import Control.Exception (bracket)
@@ -114,6 +114,8 @@ migrations =
       ["ALTER TABLE session_vibes ADD COLUMN craving TEXT"]
     , -- 10: the most a meal can cost a person, in dollars
       ["ALTER TABLE session_vibes ADD COLUMN ceiling INTEGER"]
+    , -- 11: counts changes to the vibe while swiping, so everyone's next search follows
+      ["ALTER TABLE session_vibes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0"]
     ]
 
 addUserToDb :: Connection -> U.User -> IO ()
@@ -230,6 +232,28 @@ setCeiling conn s most = withImmediateTransaction conn $ do
             conn
             "INSERT INTO session_vibes (session, chips, ceiling, updated) VALUES (?, '', ?, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET ceiling = excluded.ceiling, updated = excluded.updated"
             (s, ceilingDollars <$> most)
+
+{- | How many times the vibe has changed while swiping. Everyone's search
+uses the vibe as it is, so when this goes up each person searches again.
+-}
+vibeRev :: Connection -> U.SessionId -> IO Int
+vibeRev conn s = do
+    found <- query conn "SELECT rev FROM session_vibes WHERE session = ?" (Only s)
+    pure $ case found of
+        [Only r] -> r
+        _ -> 0
+
+{- | Change the chips, craving and price ceiling together while swiping,
+returning the new revision. Unlike the lobby's setters this works once
+the vibe is locked; the revision tells everyone to search again.
+-}
+changeWanted :: Connection -> U.SessionId -> [Chip] -> Maybe Text -> Maybe Ceiling -> IO Int
+changeWanted conn s chips wanted most = withImmediateTransaction conn $ do
+    execute
+        conn
+        "INSERT INTO session_vibes (session, chips, craving, ceiling, rev, updated) VALUES (?, ?, ?, ?, 1, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET chips = excluded.chips, craving = excluded.craving, ceiling = excluded.ceiling, rev = session_vibes.rev + 1, updated = excluded.updated"
+        (s, T.intercalate "," (map chipId (nub chips)), wanted, ceilingDollars <$> most)
+    vibeRev conn s
 
 -- | How far the session searches, in metres
 sessionRadius :: Connection -> U.SessionId -> IO Double
