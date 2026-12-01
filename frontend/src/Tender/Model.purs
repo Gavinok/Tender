@@ -16,6 +16,7 @@ module Tender.Model
   , shownResults
   , Swiper
   , Reach
+  , Searching(..)
   , Outbox
   , Presence
   , Wanted
@@ -69,6 +70,8 @@ type Swiper =
   , othersLiked :: Array RestaurantId
   -- | The swipe just taken back, whose card flies back in from its side
   , returned :: Maybe Swipe
+  -- | A search on its way while swiping, if any
+  , searching :: Maybe Searching
   -- What this person decided
   -- | Restaurants this person liked, newest first, to show when one becomes a match
   , liked :: Array Restaurant
@@ -140,9 +143,8 @@ toggle sheet open = if open == Just sheet then Nothing else Just sheet
 withoutDetails :: Maybe Sheet -> Maybe Sheet
 withoutDetails open = if open == Just DetailsSheet then Nothing else open
 
--- | How far the session searches, in metres, how far it can go, and whether
--- | a wider search is already on its way
-type Reach = { radius :: Number, maxRadius :: Number, widening :: Boolean }
+-- | How far the session searches, in metres, and how far it can go
+type Reach = { radius :: Number, maxRadius :: Number }
 
 -- | What's on its way to the server. While a swipe or an undo is
 -- | `waiting`, or swipes are `unsent` (oldest first, sent again in the
@@ -158,6 +160,18 @@ type Presence = { people :: Array Person, heartbeatIn :: Int }
 -- | the craving typed, and the most a meal can cost a person in dollars.
 -- | `rev` counts changes made while swiping; a newer one means search again.
 type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Int }
+
+-- | The searches that run while swiping
+data Searching
+  -- | For the ring past how far the session reaches
+  = Widening
+  -- | With the vibe someone changed
+  | Reloading
+
+derive instance Eq Searching
+derive instance Generic Searching _
+instance Show Searching where
+  show = genericShow
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -354,7 +368,8 @@ newSwiper session user loc =
   , user
   , loc
   , wanted: { vibe: [], craving: Nothing, ceiling: Nothing, rev: 0 }
-  , reach: { radius: 0.0, maxRadius: 0.0, widening: false }
+  , reach: { radius: 0.0, maxRadius: 0.0 }
+  , searching: Nothing
   , upcoming: []
   , photo: 0
   , othersLiked: []

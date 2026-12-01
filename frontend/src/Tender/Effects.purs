@@ -70,7 +70,8 @@ data Effect
   | LoadVibe SessionId
   -- | Change the vibe for everyone: answers VibeApplied, or VibeRefused with why
   | StoreWanted SessionId WantedRequest
-  -- | Search again, as the vibe changed: answers Reloaded
+  -- | Search again, as the vibe changed: answers Reloaded, ReloadFailed, or
+  -- | FailedToLoad if the session is gone
   | SearchAgain UserId (Maybe Loc)
   -- | Search past this many metres once none are left: answers Loaded
   | SearchPast UserId (Maybe Loc) Number

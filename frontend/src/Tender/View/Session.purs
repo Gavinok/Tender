@@ -9,7 +9,7 @@ import Prelude
 
 import Data.Foldable (foldMap)
 import Data.Int (round)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), isNothing)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
@@ -36,7 +36,7 @@ reach swiper =
   sheetSection "How far"
     ( [ HE.p_ [ HE.text ("Within " <> km swiper.reach.radius) ] ]
         <>
-          if swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.widening then
+          if swiper.reach.radius < swiper.reach.maxRadius && isNothing swiper.searching then
             [ button Secondary Nothing (searchFurther swiper) (Session SearchFurther) ]
           else []
     )

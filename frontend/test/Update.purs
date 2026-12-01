@@ -11,7 +11,7 @@ import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor, vibeNewsFor)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Searching(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Test.Fixtures (blankPicker, decided, friend, here, kelowna, kelownaPlace, likedWithMatches, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, veggie, withMatches, withPeople, yes)
 import Test.Spec (Spec, describe, it)
@@ -78,7 +78,11 @@ spec = do
     it "goes back to the cards once changed, and searches with it" do
       step (Active swiper { sheet = Just (VibeEditor { chips: [], craving: "", ceiling: Nothing, choices: [], ceilings: [], status: Saving }) } (Swiping (restaurant "a")))
         (Session (VibeApplied { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 }))
-        `shouldEqual` Tuple (Active swiper { wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 } } (Swiping (restaurant "a"))) [ SearchAgain (UserId "u") (Just here) ]
+        `shouldEqual` Tuple (Active swiper { searching = Just Reloading } (Swiping (restaurant "a"))) [ SearchAgain (UserId "u") (Just here) ]
+      -- The same vibe again: nothing to search for
+      step (Active swiper { sheet = Just (VibeEditor { chips: [], craving: "", ceiling: Nothing, choices: [], ceilings: [], status: Saving }) } (Swiping (restaurant "a")))
+        (Session (VibeApplied { vibe: [], craving: Nothing, ceiling: Nothing, rev: 0 }))
+        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
 
     it "keeps the draft and says why when the change is refused, and cancels back to the sheet" do
       let draft = { chips: [], craving: "", ceiling: Nothing, choices: [], ceilings: [], status: Saving }
@@ -93,21 +97,44 @@ spec = do
     it "searches again once, when a heartbeat says the vibe changed" do
       let heard rev = Session (HeardBack (Just { people: [], matches: [], next: 10, vibeRev: rev }))
       step (Active swiper (Swiping (restaurant "a"))) (heard 1)
-        `shouldEqual` Tuple (Active swiper { wanted { rev = 1 } } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat), SearchAgain (UserId "u") (Just here) ]
+        `shouldEqual` Tuple (Active swiper { searching = Just Reloading } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat), SearchAgain (UserId "u") (Just here) ]
+      -- Not again while that search is on its way
+      step (Active swiper { searching = Just Reloading } (Swiping (restaurant "a"))) (heard 1)
+        `shouldEqual` Tuple (Active swiper { searching = Just Reloading } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat) ]
+      -- Nor once the cards are from that change
       step (Active swiper { wanted { rev = 1 } } (Swiping (restaurant "a"))) (heard 1)
         `shouldEqual` Tuple (Active swiper { wanted { rev = 1 } } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat) ]
+
+    it "keeps the cards and tries again at the next heartbeat when the search fails" do
+      step (Active swiper { searching = Just Reloading } (Swiping (restaurant "a"))) (Session ReloadFailed)
+        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
+      snd (step (Active swiper (Swiping (restaurant "a"))) (Session (HeardBack (Just { people: [], matches: [], next: 10, vibeRev: 1 }))))
+        `shouldEqual` [ After (seconds 10) (Session Heartbeat), SearchAgain (UserId "u") (Just here) ]
+
+    it "drops search replies from before the vibe last changed" do
+      let
+        old = { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: 0 }
+        newer = swiper { wanted { rev = 1 }, upcoming = [ restaurant "b" ] }
+      step (Active newer { searching = Just Reloading } (Swiping (restaurant "a"))) (Session (Reloaded old))
+        `shouldEqual` Tuple (Active newer (Swiping (restaurant "a"))) []
+      -- Searching further just before the change: those places don't fit now
+      step (Active newer { searching = Just Widening } (Swiping (restaurant "a"))) (Session (Widened old))
+        `shouldEqual` Tuple (Active newer (Swiping (restaurant "a"))) []
 
     it "keeps the card in front and replaces the rest when the vibe changed" do
       let
         found = { restaurants: [ restaurant "a", restaurant "x", restaurant "y" ], othersLiked: [], vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: 1 }
         changed = swiper { upcoming = [ restaurant "x", restaurant "y" ], wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 }, vibeChanged = true }
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Reloaded found))
-        `shouldEqual` Tuple (Active changed (Swiping (restaurant "a"))) [ After vibeNewsFor (Session VibeNewsSeen) ]
+        `shouldEqual` Tuple (Active changed (Swiping (restaurant "a"))) [ After vibeNewsFor (Session (VibeNewsSeen 1)) ]
       -- Out of cards, the new ones start at once
       fst (step (Active swiper NoneLeft) (Session (Reloaded found { restaurants = [ restaurant "x" ] })))
         `shouldEqual` Active changed { upcoming = [] } (Swiping (restaurant "x"))
-      step (Active changed (Swiping (restaurant "a"))) (Session VibeNewsSeen)
+      step (Active changed (Swiping (restaurant "a"))) (Session (VibeNewsSeen 1))
         `shouldEqual` Tuple (Active changed { vibeChanged = false } (Swiping (restaurant "a"))) []
+      -- The first change's timer leaves the second change's news up
+      step (Active changed { wanted { rev = 2 } } (Swiping (restaurant "a"))) (Session (VibeNewsSeen 1))
+        `shouldEqual` Tuple (Active changed { wanted { rev = 2 } } (Swiping (restaurant "a"))) []
 
     it "remembers a like that isn't a match yet" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (likedWithMatches "a" [])
@@ -357,10 +384,10 @@ spec = do
 
     it "searches further without leaving the card being swiped" do
       step (Active swiper (Swiping (restaurant "a"))) (Session SearchFurther)
-        `shouldEqual` Tuple (Active swiper { reach { widening = true } } (Swiping (restaurant "a"))) [ Widen (UserId "u") (Just here) 5000.0 ]
+        `shouldEqual` Tuple (Active swiper { searching = Just Widening } (Swiping (restaurant "a"))) [ Widen (UserId "u") (Just here) 5000.0 ]
 
     it "adds the new ring after the cards still to come" do
-      step (Active swiper { reach { widening = true }, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: 0 }))
+      step (Active swiper { searching = Just Widening, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: 0 }))
         `shouldEqual` Tuple (Active swiper { reach { radius = 10000.0 }, upcoming = [ restaurant "b", restaurant "z" ] } (Swiping (restaurant "a"))) []
 
     it "doesn't search further than the furthest Google goes" do

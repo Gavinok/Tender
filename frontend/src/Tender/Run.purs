@@ -68,7 +68,11 @@ run = case _ of
   Widen user loc from -> Just <<< either failed (Session <<< Widened) <$> getRestaurants user loc (Just from)
   LoadVibe session -> getVibe session <#> either (const Nothing) (Just <<< Session <<< VibeLoaded)
   StoreWanted session wanted -> setWanted session wanted <#> Just <<< Session <<< either (VibeRefused <<< errorText) VibeApplied
-  SearchAgain user loc -> Just <<< either failed (Session <<< Reloaded) <$> getRestaurants user loc Nothing
+  -- Only a vanished session is worth stopping for; otherwise the cards stay
+  SearchAgain user loc -> getRestaurants user loc Nothing <#> Just <<< case _ of
+    Right found -> Session (Reloaded found)
+    Left (Failed _) -> Session ReloadFailed
+    Left gone -> failed gone
   SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
   LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query
   Locate session user -> Just <<< Started session user <$> geolocation

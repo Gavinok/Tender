@@ -96,8 +96,11 @@ data SessionMessage
   | Widened RestaurantsResponse
   -- | The restaurants after someone changed the vibe while swiping
   | Reloaded RestaurantsResponse
-  -- | Stop pointing out that the vibe changed
-  | VibeNewsSeen
+  -- | Searching with the changed vibe failed. The cards stay, and the next
+  -- | heartbeat tries again.
+  | ReloadFailed
+  -- | Stop pointing out the change to the vibe with this revision
+  | VibeNewsSeen Int
   | SearchFurther
   | NextPhoto
   | PreviousPhoto
