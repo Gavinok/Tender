@@ -409,11 +409,17 @@ app env = do
             (_, _, Left why, _) -> errorResponse status400 why
             (_, _, _, Nothing) -> errorResponse status400 "Not a price on offer"
             (Just s, Just chips, Right wanted, Just most) -> do
-                spendWrite env
-                ok <- liftIO $ trySpend (vibeChangesPerSession (envLimits env)) (U.sessionIdText s) 1
-                unless ok $ errorResponse status429 vibeChangedTooOften >> finish
-                rev <- liftIO $ db $ \c -> changeWanted c s chips wanted most
-                json (WantedResponse chips wanted most rev)
+                -- The same vibe again costs nothing: it doesn't count as a
+                -- change, so nobody searches again
+                now@(Wanted nowChips nowCraving nowCeiling nowRev) <- liftIO $ db $ \c -> currentWanted c s
+                if sameWanted chips wanted most now
+                    then json (WantedResponse nowChips nowCraving nowCeiling nowRev)
+                    else do
+                        ok <- liftIO $ trySpend (vibeChangesPerSession (envLimits env)) (U.sessionIdText s) 1
+                        unless ok $ errorResponse status429 vibeChangedTooOften >> finish
+                        spendWrite env
+                        (_, Wanted storedChips storedCraving storedCeiling rev) <- liftIO $ db $ \c -> changeWanted c s chips wanted most
+                        json (WantedResponse storedChips storedCraving storedCeiling rev)
 
     -- Where the group is eating, shared and locked like the vibe
     post "/api/place/:session" $ do

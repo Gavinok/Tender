@@ -1,6 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 
-module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, vibeRev, changeWanted, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
+module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, vibeRev, Wanted (..), sameWanted, currentWanted, changeWanted, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
 
 import Control.Applicative ((<|>))
 import Control.Exception (bracket)
@@ -243,17 +243,33 @@ vibeRev conn s = do
         [Only r] -> r
         _ -> 0
 
+-- | The session's vibe as stored: chips, craving, price ceiling and revision
+data Wanted = Wanted [Chip] (Maybe Text) (Maybe Ceiling) Int
+    deriving stock (Eq, Show)
+
+-- | Whether these chips, craving and ceiling are the vibe already stored, in any chip order
+sameWanted :: [Chip] -> Maybe Text -> Maybe Ceiling -> Wanted -> Bool
+sameWanted chips wanted most (Wanted nowChips nowCraving nowCeiling _) =
+    all (`elem` nowChips) chips && all (`elem` chips) nowChips && wanted == nowCraving && most == nowCeiling
+
+currentWanted :: Connection -> U.SessionId -> IO Wanted
+currentWanted conn s = Wanted . fst <$> getVibe conn s <*> getCraving conn s <*> getCeiling conn s <*> vibeRev conn s
+
 {- | Change the chips, craving and price ceiling together while swiping,
-returning the new revision. Unlike the lobby's setters this works once
-the vibe is locked; the revision tells everyone to search again.
+returning the vibe as stored and whether it changed. Unlike the lobby's
+setters this works once the vibe is locked. A change bumps the revision,
+which tells everyone to search again; the same vibe again changes nothing,
+so it doesn't send everyone searching.
 -}
-changeWanted :: Connection -> U.SessionId -> [Chip] -> Maybe Text -> Maybe Ceiling -> IO Int
+changeWanted :: Connection -> U.SessionId -> [Chip] -> Maybe Text -> Maybe Ceiling -> IO (Bool, Wanted)
 changeWanted conn s chips wanted most = withImmediateTransaction conn $ do
-    execute
-        conn
-        "INSERT INTO session_vibes (session, chips, craving, ceiling, rev, updated) VALUES (?, ?, ?, ?, 1, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET chips = excluded.chips, craving = excluded.craving, ceiling = excluded.ceiling, rev = session_vibes.rev + 1, updated = excluded.updated"
-        (s, T.intercalate "," (map chipId (nub chips)), wanted, ceilingDollars <$> most)
-    vibeRev conn s
+    same <- sameWanted chips wanted most <$> currentWanted conn s
+    unless same $
+        execute
+            conn
+            "INSERT INTO session_vibes (session, chips, craving, ceiling, rev, updated) VALUES (?, ?, ?, ?, 1, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET chips = excluded.chips, craving = excluded.craving, ceiling = excluded.ceiling, rev = session_vibes.rev + 1, updated = excluded.updated"
+            (s, T.intercalate "," (map chipId (nub chips)), wanted, ceilingDollars <$> most)
+    (not same,) <$> currentWanted conn s
 
 -- | How far the session searches, in metres
 sessionRadius :: Connection -> U.SessionId -> IO Double

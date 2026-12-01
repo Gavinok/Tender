@@ -184,10 +184,21 @@ spec = do
                 s <- newSession
                 want s ["nope"] "" Nothing `shouldRespondWith` 400
                 want s [] "" (Just 25) `shouldRespondWith` 400
+            it "doesn't count the same vibe again as a change" $ do
+                (s, u) <- joined
+                _ <- search u
+                _ <- want s ["patio"] "tacos" (Just 30)
+                -- Same vibe, chips in another order and repeated: no new revision
+                want s ["patio", "patio"] " tacos " (Just 30) `respondsWith` WantedResponse [Patio] (Just "tacos") (ceilingOf 30) 1
+                -- And it didn't use up one of the session's changes
+                mapM_ (\_ -> want s ["patio"] "tacos" (Just 30) `shouldRespondWith` 200) [1 .. 5 :: Int]
+            it "replies with the vibe as stored, without repeated chips" $ do
+                s <- newSession
+                want s ["veggie", "patio", "veggie"] "" Nothing `respondsWith` WantedResponse [Veggie, Patio] Nothing Nothing 1
             it "lets a session change it three times an hour" $ do
                 s <- newSession
-                mapM_ (\_ -> want s [] "" Nothing `shouldRespondWith` 200) [1 .. 3 :: Int]
-                want s [] "" Nothing `shouldRespondWith` 429
+                forM_ ["patio", "veggie", "drinks"] $ \c -> want s [c] "" Nothing `shouldRespondWith` 200
+                want s ["brunch"] "" Nothing `shouldRespondWith` 429
 
         describe "POST /api/undo" $ do
             let decide u r l = postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= (r :: Text), "liked" .= l]))
