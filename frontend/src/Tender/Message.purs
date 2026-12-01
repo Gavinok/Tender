@@ -4,8 +4,12 @@ module Tender.Message
   ( Message(..)
   ) where
 
+import Prelude
+
 import Data.Either (Either)
+import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe)
+import Data.Show.Generic (genericShow)
 import Tender.Api (DecisionResponse, PresenceResponse, RestaurantsResponse, UndoResponse)
 import Tender.Browser (LocationProblem)
 import Tender.Model (Decision, Swipe)
@@ -114,3 +118,8 @@ data Message
   | ToggleSession
   | ToggleDetails
   | DismissWarning
+
+derive instance Eq Message
+derive instance Generic Message _
+instance Show Message where
+  show = genericShow

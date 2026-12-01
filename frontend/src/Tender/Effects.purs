@@ -1,19 +1,12 @@
--- | Effects `update` returns, each answering with the message, if any,
--- | that tells `update` how it went
+-- | What `update` asks the outside world to do, as plain data. `update`
+-- | stays pure and its tests can say exactly which effects a message
+-- | starts; `Tender.Run` carries them out.
 module Tender.Effects
-  ( Updated
-  , after
-  , perform
-  , savedVibe
-  , shareInvite
-  , pollVibe
-  , retryLater
-  , swipeFailed
-  , failed
-  , errorText
-  , orFail
+  ( Effect(..)
+  , Updated
   , seconds
   , pollEvery
+  , retryEvery
   , placeChangedFor
   , copiedFor
   , toastFor
@@ -23,41 +16,82 @@ module Tender.Effects
 
 import Prelude
 
-import Data.Either (Either(..), either)
+import Data.Either (Either)
+import Data.Generic.Rep (class Generic)
 import Data.Int (toNumber)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe)
+import Data.Show.Generic (genericShow)
 import Data.Tuple (Tuple)
-import Effect (Effect)
-import Effect.Aff (Aff, Milliseconds(..), attempt, delay)
-import Effect.Class (liftEffect)
-import Tender.Api (ApiError(..), getVibe)
-import Tender.Browser (Shared(..), shareOrCopy)
-import Tender.Message (Message(..))
-import Tender.Model (Decision, Model)
-import Tender.Types (ErrorMessage, SessionId, Url)
-import Tender.Vibe (Vibe)
+import Effect.Aff (Milliseconds(..))
+import Tender.Browser (LocationProblem)
+import Tender.Message (Message)
+import Tender.Model (Decision, Model, Swipe)
+import Tender.Types (Loc, Place, SessionId, UserId)
 
--- | A swipe that didn't get through is kept, unless the session is gone
-swipeFailed :: Decision -> ApiError -> Message
-swipeFailed d = case _ of
-  Failed _ -> NotSent d
-  other -> failed other
+-- | The next model, and what to do next
+type Updated = Tuple Model (Array Effect)
 
--- | Run an effect that has nothing to report back
-perform :: Effect Unit -> Aff (Maybe Message)
-perform effect = liftEffect effect $> Nothing
+-- | Each effect says which message `Tender.Run` answers with, if any
+data Effect
+  -- | Answers with the message after the wait
+  = After Milliseconds Message
+  -- | Start again from the session in the url
+  | Reload
+  -- | Ask before leaving this session for a new one
+  | ConfirmNewSession
+  -- | The session in the url, or a new one: answers JoinSession, or
+  -- | FailedToLoad
+  | OpenSession
+  -- | Fetch the session's vibe: answers VibePolled, or PollVibe after a
+  -- | while if the check failed
+  | CheckVibe SessionId
+  -- | Save part of the lobby's vibe. Each answers VibeSaved; a failed save
+  -- | answers nothing, and the lobby's next check brings the vibe back.
+  | StoreChips SessionId (Array String)
+  | StoreCeiling SessionId (Maybe Int)
+  | StoreCraving SessionId String
+  | StorePlace SessionId (Maybe Place)
+  -- | Take the cursor out of the vibe box, which closes the keyboard
+  | LeaveVibeBox
+  -- | Share the invite link, or copy it: answers LinkCopied when copied
+  | ShareLink SessionId
+  -- | Save a craving still being typed, find where to search from (the
+  -- | chosen place, or the user's location) and join: answers Started, or
+  -- | FailedToLoad
+  | Join { session :: SessionId, craving :: Maybe String, place :: Maybe Place }
+  -- | The first search: answers Loaded, LocationFailed when there was
+  -- | nowhere to search from, or FailedToLoad
+  | FirstSearch SessionId UserId (Either LocationProblem Loc)
+  -- | Search the ring past this many metres while swiping: answers Widened
+  | Widen UserId (Maybe Loc) Number
+  -- | Search past this many metres once none are left: answers Loaded
+  | SearchPast UserId (Maybe Loc) Number
+  -- | Look up places by name: answers PlacesFound
+  | LookUpPlaces String
+  -- | Find the user's location again: answers Started
+  | Locate SessionId UserId
+  -- | Make the place the session's and start from it: answers Started
+  | StartAt SessionId UserId Place
+  -- | Fly the card off and send the decision: answers Decided, NotSent if
+  -- | it didn't get through, or FailedToLoad if the session is gone
+  | SendSwipe UserId Decision
+  -- | Send an unsent swipe again: answers Resent, or RetryUnsent after a while
+  | Resend UserId Decision
+  -- | Take back a swipe: answers Undid
+  | TakeBack UserId Swipe
+  -- | Tell the server the user is still here: answers HeardBack, or
+  -- | Heartbeat after this many seconds while the page is hidden
+  | SendHeartbeat UserId Int
+  | Vibrate
 
--- | The vibe as saved by the backend. A failed save keeps what is shown,
--- | and the lobby's next check brings the session's vibe back.
-savedVibe :: ∀ e. Either e Vibe -> Maybe Message
-savedVibe = either (const Nothing) (Just <<< VibeSaved)
+derive instance Eq Effect
+derive instance Generic Effect _
+instance Show Effect where
+  show = genericShow
 
--- | The next model, and the effects that send `update` more messages
-type Updated = Tuple Model (Array (Aff (Maybe Message)))
-
--- | Send the message after a while
-after :: Milliseconds -> Message -> Aff (Maybe Message)
-after wait message = delay wait $> Just message
+-- | Whole seconds, as the backend gives the heartbeat interval
+seconds :: Int -> Milliseconds
+seconds n = Milliseconds (1000.0 * toNumber n)
 
 -- | How long things wait before the next step
 pollEvery :: Milliseconds
@@ -82,37 +116,3 @@ toastSlide = Milliseconds 250.0
 -- | Soon after the first search, so the server knows what the user was shown
 firstHeartbeat :: Milliseconds
 firstHeartbeat = Milliseconds 2000.0
-
--- | Wait a few seconds, then send the unsent swipes again
-retryLater :: Aff (Maybe Message)
-retryLater = after retryEvery RetryUnsent
-
--- | Show a failed request to the user
-failed :: ApiError -> Message
-failed = FailedToLoad <<< errorText
-
-errorText :: ApiError -> ErrorMessage
-errorText = case _ of
-  NotFound e -> e
-  Failed e -> e
-
-orFail :: ∀ a. (a -> Message) -> Either ApiError a -> Message
-orFail = either failed
-
--- | Share the invite link, or copy it where the browser can't share, and
--- | say so when it was copied
-shareInvite :: Aff Url -> Aff (Maybe Message)
-shareInvite link =
-  attempt (link >>= shareOrCopy) <#> case _ of
-    Right Copied -> Just LinkCopied
-    _ -> Nothing
-
--- | Whole seconds, as the backend gives the heartbeat interval
-seconds :: Int -> Milliseconds
-seconds n = Milliseconds (1000.0 * toNumber n)
-
--- | Fetch the session's vibe. A failed check keeps what is shown and tries again later.
-pollVibe :: SessionId -> Aff (Maybe Message)
-pollVibe session = getVibe session >>= case _ of
-  Right v -> pure $ Just (VibePolled v)
-  Left _ -> after pollEvery PollVibe

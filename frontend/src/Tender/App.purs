@@ -13,6 +13,7 @@
 -- | - `Tender.Api`, `Tender.Browser`: the server and the browser
 module Tender.App
   ( init
+  , step
   , keyMessage
   , locationText
   , update
@@ -20,20 +21,18 @@ module Tender.App
 
 import Prelude
 
-import Data.Bifunctor (lmap)
-import Data.Either (Either(..), either)
+import Data.Either (either)
 import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.String (trim)
 import Data.Tuple.Nested ((/\))
-import Effect.Class (liftEffect)
 import Flame (Update)
-import Tender.Api (createSession, findPlaces, getRestaurants, setPlace)
 import Tender.App.Lobby (inLobby)
 import Tender.App.Session (inSession)
-import Tender.Browser (LocationProblem(..), confirmLeave, existingSession, geolocation, reload, rememberSession, shareLink, startNewSession)
-import Tender.Effects (Updated, after, errorText, failed, firstHeartbeat, perform, pollVibe)
+import Tender.Browser (LocationProblem(..))
+import Tender.Effects (Effect(..), Updated, firstHeartbeat)
 import Tender.Message (Message(..))
-import Tender.Model (Model(..), NoLocation, Screen(..), Sheet(..), locOf, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker)
+import Tender.Model (Model(..), NoLocation, Screen(..), Sheet(..), newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker)
+import Tender.Run (run)
 
 -- | What went wrong finding the user's location, and what they can do
 locationText :: LocationProblem -> String
@@ -76,40 +75,24 @@ init :: Model
 init = Loading
 
 -- | `update` is called to handle events
+-- | `step`, as Flame runs it: with its effects carried out
 update :: Update Model Message
-update model = case model, _ of
+update model message = map (map run) (step model message)
+
+-- | The next model, and the effects to carry out. Pure, so the tests can
+-- | check exactly what each message does.
+step :: Model -> Message -> Updated
+step model = case model, _ of
   _, FailedToLoad e -> ServerError e /\ []
-  _, KeyPressed key -> maybe (model /\ []) (update model) (keyMessage model key)
-  _, Retry -> model /\ [ perform reload ]
-  _, NewSession -> model /\
-    [ liftEffect do
-        leave <- confirmLeave
-        when leave startNewSession
-        pure Nothing
-    ]
-  _, DetermineSession -> model /\
-    [ Just <$> do
-        found <- liftEffect existingSession
-        session <- maybe createSession (pure <<< Right) found
-        case session of
-          Left e -> pure $ failed e
-          Right s -> liftEffect do
-            rememberSession s
-            JoinSession s <$> shareLink s
-    ]
+  _, KeyPressed key -> maybe (model /\ []) (step model) (keyMessage model key)
+  _, Retry -> model /\ [ Reload ]
+  _, NewSession -> model /\ [ ConfirmNewSession ]
+  _, DetermineSession -> model /\ [ OpenSession ]
   _, JoinSession session link ->
-    InLobby (newLobby session link) /\ [ pollVibe session ]
+    InLobby (newLobby session link) /\ [ CheckVibe session ]
   _, Started session user located ->
-    let
-      loc = either (const Nothing) Just located
-      -- Only reached when nobody else in the session has a location either
-      noLocation problem e = LocationFailed session user problem (errorText e)
-    in
-      Active (newSwiper session user loc) Fetching
-        /\
-          [ Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
-          , after firstHeartbeat Heartbeat
-          ]
+    Active (newSwiper session user (either (const Nothing) Just located)) Fetching
+      /\ [ FirstSearch session user located, After firstHeartbeat Heartbeat ]
   _, LocationFailed session user problem serverSaid ->
     NeedLocation { session, user, message: locationText problem <> " " <> serverSaid, picker: Nothing } /\ []
   _, ClosePicker -> withPicker model (const Nothing) /\ []
@@ -118,7 +101,7 @@ update model = case model, _ of
     -- The backend says if it's too short or long, as it checks anyway
     Just p | not p.searching ->
       withPicker model (map _ { searching = true, problem = Nothing })
-        /\ [ Just <<< PlacesFound <<< lmap errorText <$> findPlaces (trim p.query) ]
+        /\ [ LookUpPlaces (trim p.query) ]
     _ -> model /\ []
   _, PlacesFound found ->
     withPicker model (map \p -> either (\e -> p { searching = false, problem = Just e }) (\fs -> p { searching = false, results = Just fs }) found) /\ []
@@ -132,12 +115,8 @@ update model = case model, _ of
 needingLocation :: NoLocation -> Message -> Updated
 needingLocation n@{ session, user } = case _ of
   RetryLocation ->
-    Loading /\ [ Just <<< Started session user <$> geolocation ]
+    Loading /\ [ Locate session user ]
   OpenPicker -> NeedLocation n { picker = Just newPicker } /\ []
   -- Nobody has a location yet, so the session isn't locked and this sticks
-  ChoosePlace f ->
-    let
-      place = toPlace f
-    in
-      Loading /\ [ setPlace session (Just place) $> Just (Started session user (Right (locOf place))) ]
+  ChoosePlace f -> Loading /\ [ StartAt session user (toPlace f) ]
   _ -> NeedLocation n /\ []
