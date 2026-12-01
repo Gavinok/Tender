@@ -7,11 +7,13 @@ import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
 import Data.Tuple (Tuple(..), fst, snd)
+import Tender.Api (ApiError(..))
 import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
 import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Run (resendFailed)
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Test.Fixtures (blankPicker, decided, friend, here, kelowna, kelownaPlace, likedWithMatches, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, veggie, withMatches, withPeople, yes)
 import Test.Spec (Spec, describe, it)
@@ -58,6 +60,11 @@ spec = do
     it "keeps swiping when a swipe can't be sent, and sends it again later" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (NotSent { id: RestaurantId "a", liked: true }))
         `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: true } ] }, history = [ yes "a" ] } (Swiping (restaurant "b"))) [ After retryEvery (Session RetryUnsent) ]
+
+    it "stops resending swipes once the session is gone" do
+      next <- resendFailed (NotFound "Session not found")
+      map (fst <<< step (Active swiper { outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b")))) next
+        `shouldEqual` Just (ServerError "Session not found")
 
     it "remembers a like that isn't a match yet" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (likedWithMatches "a" [])
