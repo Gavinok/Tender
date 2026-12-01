@@ -55,31 +55,34 @@ type Swiper =
   -- | Nothing when the browser couldn't find the user, who then gets the
   -- | session's location
   , loc :: Maybe Loc
+  , wanted :: Wanted
   , reach :: Reach
+  -- The cards
   -- | Restaurants still to show, fetched once when swiping starts
   , upcoming :: Array Restaurant
   -- | Which of the current card's photos is showing
   , photo :: Int
   -- | Restaurants someone else in the session liked, shown first and badged
   , othersLiked :: Array RestaurantId
+  -- | The swipe just taken back, whose card flies back in from its side
+  , returned :: Maybe Swipe
+  -- What this person decided
   -- | Restaurants this person liked, newest first, to show when one becomes a match
   , liked :: Array Restaurant
   , matches :: Array Restaurant
+  -- | The last few swipes, newest first, to take back
+  , history :: Array Swipe
+  , outbox :: Outbox
   , presence :: Presence
+  -- What's shown over the cards
   -- | The sheet over the cards, if one is open
   , sheet :: Maybe Sheet
+  -- | A match after the first, mentioned over the cards until the next swipe
+  , toast :: Maybe Toast
   -- | Show that the invite link was just copied
   , copied :: Boolean
   -- | Whether they closed the warning that their location wasn't found
   , warningDismissed :: Boolean
-  -- | A match after the first, mentioned over the cards until the next swipe
-  , toast :: Maybe Toast
-  , wanted :: Wanted
-  -- | The last few swipes, newest first, to take back
-  , history :: Array Swipe
-  , outbox :: Outbox
-  -- | The swipe just taken back, whose card flies back in from its side
-  , returned :: Maybe Swipe
   }
 
 -- | The sheets that slide up over the cards, one at a time
@@ -317,19 +320,19 @@ newSwiper session user loc =
   { session
   , user
   , loc
+  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing }
   , reach: { radius: 0.0, maxRadius: 0.0, widening: false }
   , upcoming: []
   , photo: 0
   , othersLiked: []
+  , returned: Nothing
   , liked: []
   , matches: []
-  , presence: { people: [], heartbeatIn: 10 }
-  , sheet: Nothing
-  , copied: false
-  , toast: Nothing
-  , warningDismissed: false
-  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing }
   , history: []
   , outbox: { unsent: [], waiting: false }
-  , returned: Nothing
+  , presence: { people: [], heartbeatIn: 10 }
+  , sheet: Nothing
+  , toast: Nothing
+  , copied: false
+  , warningDismissed: false
   }
