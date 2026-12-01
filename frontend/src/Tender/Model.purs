@@ -7,6 +7,9 @@ module Tender.Model
   , Lobby
   , NoLocation
   , Picker
+  , Lookup(..)
+  , looking
+  , shownResults
   , Swiper
   , Swipe
   , Toast
@@ -155,14 +158,34 @@ type Lobby =
   , draft :: String
   }
 
--- | Looking up where the group is eating. `results` is Nothing until the
--- | first lookup comes back.
-type Picker =
-  { query :: String
-  , results :: Maybe (Array Found)
-  , searching :: Boolean
-  , problem :: Maybe ErrorMessage
-  }
+-- | Looking up where the group is eating
+type Picker = { query :: String, lookup :: Lookup }
+
+-- | Where the lookup is
+data Lookup
+  = NotLooked
+  -- | Waiting for the places, with the last ones still shown
+  | Looking (Maybe (Array Found))
+  | Results (Array Found)
+  | LookupFailed ErrorMessage
+
+derive instance Eq Lookup
+derive instance Generic Lookup _
+instance Show Lookup where
+  show = genericShow
+
+-- | Whether a lookup is on its way
+looking :: Lookup -> Boolean
+looking = case _ of
+  Looking _ -> true
+  _ -> false
+
+-- | The places to show: the last ones found, also while looking again
+shownResults :: Lookup -> Maybe (Array Found)
+shownResults = case _ of
+  Looking last -> last
+  Results found -> Just found
+  _ -> Nothing
 
 -- | Joined, with why there's no location and the place lookup if it's open
 type NoLocation = { session :: SessionId, user :: UserId, message :: ErrorMessage, picker :: Maybe Picker }
@@ -217,7 +240,7 @@ sheetOpen :: Swiper -> Boolean
 sheetOpen swiper = isJust swiper.sheet
 
 newPicker :: Picker
-newPicker = { query: "", results: Nothing, searching: false, problem: Nothing }
+newPicker = { query: "", lookup: NotLooked }
 
 pickerOf :: Model -> Maybe Picker
 pickerOf = case _ of

@@ -11,7 +11,7 @@ import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor)
 import Tender.Message (Message(..))
-import Tender.Model (Model(..), Screen(..), Sheet(..))
+import Tender.Model (Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Test.Fixtures (blankPicker, decided, friend, here, kelowna, kelownaPlace, likedWithMatches, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, veggie, withMatches, withPeople, yes)
 import Test.Spec (Spec, describe, it)
@@ -155,11 +155,11 @@ spec = do
         `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "K" } }) []
       -- The backend says if it's too short, so even one letter is sent
       step (InLobby lobbyAt { picker = Just blankPicker { query = "K" } }) FindPlaces
-        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "K", searching = true } }) [ LookUpPlaces "K" ]
+        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "K", lookup = Looking Nothing } }) [ LookUpPlaces "K" ]
       step (InLobby lobbyAt { picker = Just blankPicker { query = "Kelowna" } }) FindPlaces
-        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "Kelowna", searching = true } }) [ LookUpPlaces "Kelowna" ]
-      step (InLobby lobbyAt { picker = Just blankPicker { searching = true } }) (PlacesFound (Right [ kelowna ]))
-        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) []
+        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { query = "Kelowna", lookup = Looking Nothing } }) [ LookUpPlaces "Kelowna" ]
+      step (InLobby lobbyAt { picker = Just blankPicker { lookup = Looking Nothing } }) (PlacesFound (Right [ kelowna ]))
+        `shouldEqual` Tuple (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [ kelowna ] } }) []
 
     it "shares the chosen place with the session, and can go back to locations" do
       step (InLobby lobbyAt { picker = Just blankPicker }) (ChoosePlace kelowna)

@@ -31,7 +31,7 @@ import Tender.App.Session (inSession)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), Updated, firstHeartbeat)
 import Tender.Message (Message(..))
-import Tender.Model (Model(..), NoLocation, Screen(..), Sheet(..), newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker)
+import Tender.Model (Lookup(..), Model(..), NoLocation, Screen(..), Sheet(..), newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker, looking, shownResults)
 import Tender.Run (run)
 
 -- | What went wrong finding the user's location, and what they can do
@@ -99,12 +99,12 @@ step model = case model, _ of
   _, PlaceQuery q -> withPicker model (map _ { query = q }) /\ []
   _, FindPlaces -> case pickerOf model of
     -- The backend says if it's too short or long, as it checks anyway
-    Just p | not p.searching ->
-      withPicker model (map _ { searching = true, problem = Nothing })
+    Just p | not (looking p.lookup) ->
+      withPicker model (map _ { lookup = Looking (shownResults p.lookup) })
         /\ [ LookUpPlaces (trim p.query) ]
     _ -> model /\ []
   _, PlacesFound found ->
-    withPicker model (map \p -> either (\e -> p { searching = false, problem = Just e }) (\fs -> p { searching = false, results = Just fs }) found) /\ []
+    withPicker model (map _ { lookup = either LookupFailed Results found }) /\ []
   InLobby lobby, message -> inLobby lobby message
   NeedLocation n, message -> needingLocation n message
   Active swiper screen, message -> inSession swiper screen message

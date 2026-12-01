@@ -10,7 +10,7 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..))
-import Tender.Model (Model(..), Screen(..), Sheet(..))
+import Tender.Model (Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
@@ -211,9 +211,9 @@ spec = do
       rendersNot (InLobby lobbyAt { vibe { locked = true } }) "Somewhere else?"
       renders (InLobby lobbyAt { vibe { place = Just kelownaPlace }, placeChanged = true }) "Someone set the place to Kelowna"
       renders (InLobby lobbyAt { placeChanged = true }) "Someone switched back to your own locations"
-      renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Where are you eating?"
-      renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [ kelowna ] } }) "Kelowna, BC, Canada"
-      renders (InLobby lobbyAt { picker = Just blankPicker { results = Just [] } }) "Nothing matched"
+      renders (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [ kelowna ] } }) "Where are you eating?"
+      renders (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [ kelowna ] } }) "Kelowna, BC, Canada"
+      renders (InLobby lobbyAt { picker = Just blankPicker { lookup = Results [] } }) "Nothing matched"
       renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "2 here · 1 done"
       renders (Active swiper { sheet = Just SessionSheet, people = [ me, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "border-dashed"
       renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">You<"

@@ -29,7 +29,7 @@ import Data.Tuple (Tuple)
 import Tender.App as App
 import Tender.Effects (Effect)
 import Tender.Message (Message(..))
-import Tender.Model (Lobby, Model, Picker, Swipe, Swiper, newSwiper)
+import Tender.Model (Lobby, Lookup(..), Model, Picker, Swipe, Swiper, newSwiper)
 import Tender.Types (Found, Person, Place, Restaurant, RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.Vibe (Chip)
@@ -81,7 +81,7 @@ veggie :: Chip
 veggie = { id: "veggie", label: "🥦 Veggie" }
 
 blankPicker :: Picker
-blankPicker = { query: "", results: Nothing, searching: false, problem: Nothing }
+blankPicker = { query: "", lookup: NotLooked }
 
 kelowna :: Found
 kelowna = { name: "Kelowna", address: "Kelowna, BC, Canada", latitude: 49.88, longitude: -119.49 }
