@@ -68,7 +68,7 @@ lobbyMessages =
 -- | what's in front, then a toast and a sheet over it
 inSession :: Swiper -> Screen -> Html Message
 inSession swiper screen =
-  page { matches: Just { count: length swiper.matches, open: Session ToggleMatches }, newSession: Nothing, session: Just (sessionButton swiper.people (Session ToggleSession)), fill: true } $
+  page { matches: Just { count: length swiper.matches, open: Session ToggleMatches }, newSession: Nothing, session: Just (sessionButton swiper.presence.people (Session ToggleSession)), fill: true } $
     [ announcement
         ( case screen of
             Matched r -> Just r
@@ -88,7 +88,7 @@ inFront swiper screen = case screen of
   NoneLeft ->
     outOfRestaurants swiper.matches
       { startOver: NewSession
-      , waiting: waitingOn swiper.people
+      , waiting: waitingOn swiper.presence.people
       , ceiling: swiper.ceiling
       , undo: undoIn swiper screen
       , further:

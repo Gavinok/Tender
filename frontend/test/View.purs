@@ -58,7 +58,7 @@ spec = do
       rendersNot (Active swiper (Swiping (restaurant "a"))) "Within 5 km"
     it "shows who's here in the header, even before anyone else joins" do
       renders (Active swiper (Swiping (restaurant "a"))) "aria-label=\"Session: 1 here\""
-      renders (Active swiper { people = [ me, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 } ] } (Swiping (restaurant "a"))) ">F1<"
+      renders (Active swiper { presence { people = [ me, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 } ] } } (Swiping (restaurant "a"))) ">F1<"
     it "shows one notice at a time, unsent swipes before the location warning" do
       renders (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
       rendersNot (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "get your location"
@@ -104,7 +104,7 @@ spec = do
       html <- liftEffect $ render (view (Active swiper (Swiping (bare "a"))))
       html `shouldSatisfy` (not <<< contains (Pattern "m9 18 6-6-6-6"))
     it "says who the group is waiting on when out of cards" do
-      renders (Active swiper { people = [ { you: true, status: Status.Swiping, swiped: 5, left: Just 0 }, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 }, { you: false, status: Status.Done, swiped: 9, left: Just 0 } ] } NoneLeft) "Waiting on Friend 1 (12 left)"
+      renders (Active swiper { presence { people = [ { you: true, status: Status.Swiping, swiped: 5, left: Just 0 }, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 }, { you: false, status: Status.Done, swiped: 9, left: Just 0 } ] } } NoneLeft) "Waiting on Friend 1 (12 left)"
     it "tells people their swipes are waiting while some are unsent" do
       renders (Active swiper { outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
     it "shows a local QR code in the lobby, without the unreadable link under it" do
@@ -214,11 +214,11 @@ spec = do
       renders (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [ kelowna ] }) }) "Where are you eating?"
       renders (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [ kelowna ] }) }) "Kelowna, BC, Canada"
       renders (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [] }) }) "Nothing matched"
-      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "2 here · 1 done"
-      renders (Active swiper { sheet = Just SessionSheet, people = [ me, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } NoneLeft) "border-dashed"
-      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">You<"
-      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">Friend 1<"
-      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) ">12 left<"
-      renders (Active swiper { sheet = Just SessionSheet, people = [ me, friend ] } NoneLeft) "width: 20%"
+      renders (Active swiper { sheet = Just SessionSheet, presence { people = [ me, friend, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } } NoneLeft) "2 here · 1 done"
+      renders (Active swiper { sheet = Just SessionSheet, presence { people = [ me, { you: false, status: Status.Away, swiped: 0, left: Nothing } ] } } NoneLeft) "border-dashed"
+      renders (Active swiper { sheet = Just SessionSheet, presence { people = [ me, friend ] } } NoneLeft) ">You<"
+      renders (Active swiper { sheet = Just SessionSheet, presence { people = [ me, friend ] } } NoneLeft) ">Friend 1<"
+      renders (Active swiper { sheet = Just SessionSheet, presence { people = [ me, friend ] } } NoneLeft) ">12 left<"
+      renders (Active swiper { sheet = Just SessionSheet, presence { people = [ me, friend ] } } NoneLeft) "width: 20%"
       renders (Active swiper { loc = Nothing } (Swiping (restaurant "a"))) "Showing places near where your group started"
       renders (Active swiper NoneLeft) "Start a new session<"

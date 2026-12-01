@@ -63,7 +63,7 @@ sessionSheet :: Swiper -> Html Message
 sessionSheet swiper =
   sheet { title: "Your session", close: Session ToggleSession }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
-        [ presenceStrip swiper.people
+        [ presenceStrip swiper.presence.people
         , vibeLine swiper.ceiling swiper.vibe swiper.craving
         , reach swiper
         , sheetSection "Invite"

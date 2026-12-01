@@ -14,6 +14,7 @@ module Tender.Model
   , Swiper
   , Reach
   , Outbox
+  , Presence
   , Swipe
   , Toast
   , Decision
@@ -63,10 +64,7 @@ type Swiper =
   -- | Restaurants this person liked, newest first, to show when one becomes a match
   , liked :: Array Restaurant
   , matches :: Array Restaurant
-  -- | Everyone in the session, as of the last heartbeat
-  , people :: Array Person
-  -- | Seconds until the next heartbeat, as the backend last said
-  , heartbeatIn :: Int
+  , presence :: Presence
   -- | The sheet over the cards, if one is open
   , sheet :: Maybe Sheet
   -- | Show that the invite link was just copied
@@ -119,6 +117,10 @@ type Reach = { radius :: Number, maxRadius :: Number, widening :: Boolean }
 -- | background), undo waits: it could otherwise overtake the swipe it takes
 -- | back.
 type Outbox = { unsent :: Array Decision, waiting :: Boolean }
+
+-- | Everyone in the session as of the last heartbeat, and the seconds until
+-- | the next, as the backend last said
+type Presence = { people :: Array Person, heartbeatIn :: Int }
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -320,8 +322,7 @@ newSwiper session user loc =
   , othersLiked: []
   , liked: []
   , matches: []
-  , people: []
-  , heartbeatIn: 10
+  , presence: { people: [], heartbeatIn: 10 }
   , sheet: Nothing
   , copied: false
   , toast: Nothing

@@ -78,7 +78,7 @@ inSession swiper screen = case _ of
       let
         liked = if d.liked then cons r swiper.liked else swiper.liked
         swipe = { restaurant: r, liked: d.liked, matched: d.liked && elem r.id answer.matches }
-        { new, swiper: next } = newMatches answer.matches swiper { upcoming = likedFirst answer.othersLiked swiper.upcoming, othersLiked = answer.othersLiked, liked = liked, people = answer.people, history = remember swipe swiper.history, outbox { waiting = false } }
+        { new, swiper: next } = newMatches answer.matches swiper { upcoming = likedFirst answer.othersLiked swiper.upcoming, othersLiked = answer.othersLiked, liked = liked, presence { people = answer.people }, history = remember swipe swiper.history, outbox { waiting = false } }
       in
         -- Celebrate the first match, newest first; later ones get a toast so
         -- swiping isn't interrupted. Any others are in the list of matches.
@@ -89,7 +89,7 @@ inSession swiper screen = case _ of
           Nothing -> advance next
     -- Late, and the card has already gone, so a doubled response can't skip
     -- one. Who's here and how far along is still news.
-    _ -> Active swiper { people = answer.people, outbox { waiting = false } } screen /\ []
+    _ -> Active swiper { presence { people = answer.people }, outbox { waiting = false } } screen /\ []
   -- The card has already flown off, so carry on with the next and keep trying
   -- quietly. Only a vanished session is worth stopping for.
   NotSent d ->
@@ -136,7 +136,7 @@ inSession swiper screen = case _ of
               , history = drop 1 swiper.history
               , liked = filter (\l -> l.id /= swipe.restaurant.id) swiper.liked
               , othersLiked = r.othersLiked
-              , people = r.people
+              , presence { people = r.people }
               , outbox { waiting = false }
               , returned = Just swipe
               , photo = 0
@@ -148,7 +148,7 @@ inSession swiper screen = case _ of
     -- stays, and the match is news
     | otherwise ->
         let
-          { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, people = r.people, othersLiked = r.othersLiked, outbox { waiting = false } }
+          { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, presence { people = r.people }, othersLiked = r.othersLiked, outbox { waiting = false } }
         in
           case head new of
             Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ Vibrate, After toastFor (Session (HideToast m.id)) ]
@@ -160,17 +160,17 @@ inSession swiper screen = case _ of
   -- One loop for the whole session, started with it. Skipped while the page
   -- is hidden, so a phone in a pocket shows as away; a failed heartbeat just
   -- waits for the next.
-  Heartbeat -> unchanged [ SendHeartbeat swiper.user swiper.heartbeatIn ]
+  Heartbeat -> unchanged [ SendHeartbeat swiper.user swiper.presence.heartbeatIn ]
   -- Out of cards, new matches are celebrated here; while swiping, each
   -- decision brings them instead
   HeardBack heard ->
     let
       -- The backend says when to come back; after a failure, the last it said
-      withPeople = maybe swiper (\h -> swiper { people = h.people, heartbeatIn = h.next }) heard
+      withPeople = maybe swiper (\h -> swiper { presence { people = h.people, heartbeatIn = h.next } }) heard
       { new, swiper: next } = case screen, heard of
         NoneLeft, Just h -> newMatches h.matches withPeople
         _, _ -> { new: [], swiper: withPeople }
-      again = After (seconds next.heartbeatIn) (Session Heartbeat)
+      again = After (seconds next.presence.heartbeatIn) (Session Heartbeat)
     in
       case head new of
         Just m -> Active next (Matched m) /\ [ Vibrate, again ]

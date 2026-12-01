@@ -206,9 +206,9 @@ spec = do
 
     it "shows everyone's progress as each swipe is saved, not at the next heartbeat" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (withPeople [ me, friend ] (decided "a" false []))
-        `shouldEqual` Tuple (Active swiper { people = [ me, friend ], history = [ nope "a" ] } (Swiping (restaurant "b"))) []
+        `shouldEqual` Tuple (Active swiper { presence { people = [ me, friend ] }, history = [ nope "a" ] } (Swiping (restaurant "b"))) []
       step (Active swiper (Swiping (restaurant "b"))) (withPeople [ me, friend ] (decided "a" false []))
-        `shouldEqual` Tuple (Active swiper { people = [ me, friend ] } (Swiping (restaurant "b"))) []
+        `shouldEqual` Tuple (Active swiper { presence { people = [ me, friend ] } } (Swiping (restaurant "b"))) []
 
     it "keeps the last five swipes to take back" do
       let
@@ -231,7 +231,7 @@ spec = do
 
     it "brings the card back, putting the one in front back on the pile" do
       step (Active swiper { history = [ yes "a", nope "z" ], liked = [ restaurant "a" ], upcoming = [ restaurant "c" ], outbox { waiting = true } } (Swiping (restaurant "b"))) (Session (Undid (yes "a") (Just { undone: true, matches: [], othersLiked: [], people: [ me ] })))
-        `shouldEqual` Tuple (Active swiper { history = [ nope "z" ], upcoming = [ restaurant "b", restaurant "c" ], people = [ me ], returned = Just (yes "a") } (Swiping (restaurant "a"))) []
+        `shouldEqual` Tuple (Active swiper { history = [ nope "z" ], upcoming = [ restaurant "b", restaurant "c" ], presence { people = [ me ] }, returned = Just (yes "a") } (Swiping (restaurant "a"))) []
 
     it "brings the last card back from the out-of-restaurants screen" do
       step (Active swiper { history = [ nope "a" ], outbox { waiting = true } } NoneLeft) (Session (Undid (nope "a") (Just { undone: true, matches: [], othersLiked: [], people: [] })))
@@ -328,19 +328,19 @@ spec = do
       step (Active swiper (Swiping (restaurant "a"))) (Session Heartbeat) `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) [ SendHeartbeat (UserId "u") 10 ]
       step (Active swiper NoneLeft) (Session Heartbeat) `shouldEqual` Tuple (Active swiper NoneLeft) [ SendHeartbeat (UserId "u") 10 ]
       step (Active swiper (Swiping (restaurant "a"))) (Session (HeardBack (Just { people: [ friend ], matches: [], next: 10 })))
-        `shouldEqual` Tuple (Active swiper { people = [ friend ] } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat) ]
+        `shouldEqual` Tuple (Active swiper { presence { people = [ friend ] } } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat) ]
 
     it "waits as long as the backend says before the next heartbeat" do
       step (Active swiper NoneLeft) (Session (HeardBack (Just { people: [], matches: [], next: 5 })))
-        `shouldEqual` Tuple (Active swiper { heartbeatIn = 5 } NoneLeft) [ After (seconds 5) (Session Heartbeat) ]
+        `shouldEqual` Tuple (Active swiper { presence { heartbeatIn = 5 } } NoneLeft) [ After (seconds 5) (Session Heartbeat) ]
 
     it "keeps the last interval when a heartbeat fails" do
-      step (Active swiper { heartbeatIn = 5 } NoneLeft) (Session (HeardBack Nothing))
-        `shouldEqual` Tuple (Active swiper { heartbeatIn = 5 } NoneLeft) [ After (seconds 5) (Session Heartbeat) ]
+      step (Active swiper { presence { heartbeatIn = 5 } } NoneLeft) (Session (HeardBack Nothing))
+        `shouldEqual` Tuple (Active swiper { presence { heartbeatIn = 5 } } NoneLeft) [ After (seconds 5) (Session Heartbeat) ]
 
     it "keeps going when a heartbeat fails" do
-      step (Active swiper { people = [ friend ] } NoneLeft) (Session (HeardBack Nothing))
-        `shouldEqual` Tuple (Active swiper { people = [ friend ] } NoneLeft) [ After (seconds 10) (Session Heartbeat) ]
+      step (Active swiper { presence { people = [ friend ] } } NoneLeft) (Session (HeardBack Nothing))
+        `shouldEqual` Tuple (Active swiper { presence { people = [ friend ] } } NoneLeft) [ After (seconds 10) (Session Heartbeat) ]
 
     it "celebrates a match heard about while out of cards" do
       step (Active swiper { liked = [ restaurant "a" ] } NoneLeft) (Session (HeardBack (Just { people: [], matches: [ RestaurantId "a" ], next: 10 })))
