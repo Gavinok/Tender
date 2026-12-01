@@ -66,7 +66,7 @@ run = case _ of
     in
       Just <<< either (either noLocation (const failed) located) (Session <<< Loaded) <$> getRestaurants user loc Nothing
   Widen user loc from -> Just <<< either failed (Session <<< Widened) <$> getRestaurants user loc (Just from)
-  LoadVibe session -> getVibe session <#> either (const Nothing) (Just <<< Session <<< VibeLoaded)
+  LoadVibe session -> getVibe session <#> Just <<< Session <<< either (VibeLoadFailed <<< errorText) VibeLoaded
   StoreWanted session wanted -> setWanted session wanted <#> Just <<< Session <<< either (VibeRefused <<< errorText) VibeApplied
   -- Only a vanished session is worth stopping for; otherwise the cards stay
   SearchAgain user loc -> getRestaurants user loc Nothing <#> Just <<< case _ of

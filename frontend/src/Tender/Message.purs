@@ -137,6 +137,7 @@ data SessionMessage
   | EditVibe
   -- | The vibe as it is now, to change
   | VibeLoaded Vibe
+  | VibeLoadFailed ErrorMessage
   | EditChip String
   | EditCraving String
   | EditCeiling (Maybe Int)

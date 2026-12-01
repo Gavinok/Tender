@@ -11,7 +11,7 @@ import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor, vibeNewsFor)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Searching(..), Sheet(..))
+import Tender.Model (DraftStatus(..), draftOf, loadingDraft, LobbySheet(..), Lookup(..), Model(..), Screen(..), Searching(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Test.Fixtures (blankPicker, decided, friend, here, kelowna, kelownaPlace, likedWithMatches, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, veggie, withMatches, withPeople, yes)
 import Test.Spec (Spec, describe, it)
@@ -59,40 +59,56 @@ spec = do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (NotSent { id: RestaurantId "a", liked: true }))
         `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: true } ] }, history = [ yes "a" ] } (Swiping (restaurant "b"))) [ After retryEvery (Session RetryUnsent) ]
 
-    it "changes the vibe for everyone from the session sheet" do
+    it "opens the vibe editor at once, then fills it in with the group's vibe" do
       let
         withSheet = Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))
-        draft = { chips: [ "patio" ], craving: "", ceiling: Nothing, choices: [ patio, veggie ], ceilings: [ 20, 30 ], status: Editing }
+        opening = loadingDraft swiper.wanted
         editing d = Active swiper { sheet = Just (VibeEditor d) } (Swiping (restaurant "a"))
-      step withSheet (Session EditVibe) `shouldEqual` Tuple withSheet [ LoadVibe (SessionId "s") ]
-      step withSheet (Session (VibeLoaded lobbyAt.vibe { chips = [ "patio" ], ceilings = [ 20, 30 ] }))
-        `shouldEqual` Tuple (editing draft) []
+        vibe = lobbyAt.vibe { chips = [ "patio" ], ceilings = [ 20, 30 ] }
+      step withSheet (Session EditVibe) `shouldEqual` Tuple (editing opening) [ LoadVibe (SessionId "s") ]
+      step (editing opening) (Session (VibeLoaded vibe)) `shouldEqual` Tuple (editing (draftOf vibe)) []
+      -- A failure says so, with a way to try again
+      fst (step (editing opening) (Session (VibeLoadFailed "Couldn't reach the server")))
+        `shouldEqual` editing opening { status = CouldNotOpen "Couldn't reach the server" }
+      -- Arriving after the editor was closed, it opens nothing
+      fst (step withSheet (Session (VibeLoaded vibe))) `shouldEqual` withSheet
+      -- Nothing can be changed until it's there
+      fst (step (editing opening) (Session (EditChip "veggie"))) `shouldEqual` editing opening
+
+    it "sends only a change, once" do
+      let
+        draft = draftOf lobbyAt.vibe { chips = [ "patio" ], ceilings = [ 20, 30 ] }
+        editing d = Active swiper { sheet = Just (VibeEditor d) } (Swiping (restaurant "a"))
       fst (step (editing draft) (Session (EditChip "veggie"))) `shouldEqual` editing draft { chips = [ "patio", "veggie" ] }
-      fst (step (editing draft) (Session (EditChip "patio"))) `shouldEqual` editing draft { chips = [] }
       fst (step (editing draft) (Session (EditCeiling (Just 20)))) `shouldEqual` editing draft { ceiling = Just 20 }
+      -- Nothing changed yet, so there's nothing to send
+      step (editing draft) (Session ApplyVibe) `shouldEqual` Tuple (editing draft) []
+      -- Toggling a chip off and on again, or spaces around the craving, is no change either
+      step (editing draft { craving = "  " }) (Session ApplyVibe) `shouldEqual` Tuple (editing draft { craving = "  " }) []
       step (editing draft { craving = "tacos" }) (Session ApplyVibe)
         `shouldEqual` Tuple (editing draft { craving = "tacos", status = Saving }) [ StoreWanted (SessionId "s") { chips: [ "patio" ], craving: "tacos", ceiling: Nothing } ]
-      -- Saving again while it's on its way does nothing
-      step (editing draft { status = Saving }) (Session ApplyVibe) `shouldEqual` Tuple (editing draft { status = Saving }) []
+      -- While it's on its way, edits wait and a second tap sends nothing
+      fst (step (editing draft { craving = "tacos", status = Saving }) (Session (EditChip "veggie")))
+        `shouldEqual` editing draft { craving = "tacos", status = Saving }
+      step (editing draft { craving = "tacos", status = Saving }) (Session ApplyVibe)
+        `shouldEqual` Tuple (editing draft { craving = "tacos", status = Saving }) []
 
     it "goes back to the cards once changed, and searches with it" do
-      step (Active swiper { sheet = Just (VibeEditor { chips: [], craving: "", ceiling: Nothing, choices: [], ceilings: [], status: Saving }) } (Swiping (restaurant "a")))
+      let saving = (draftOf lobbyAt.vibe) { craving = "tacos", status = Saving }
+      step (Active swiper { sheet = Just (VibeEditor saving) } (Swiping (restaurant "a")))
         (Session (VibeApplied { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 }))
         `shouldEqual` Tuple (Active swiper { searching = Just Reloading } (Swiping (restaurant "a"))) [ SearchAgain (UserId "u") (Just here) ]
       -- The same vibe again: nothing to search for
-      step (Active swiper { sheet = Just (VibeEditor { chips: [], craving: "", ceiling: Nothing, choices: [], ceilings: [], status: Saving }) } (Swiping (restaurant "a")))
+      step (Active swiper { sheet = Just (VibeEditor saving) } (Swiping (restaurant "a")))
         (Session (VibeApplied { vibe: [], craving: Nothing, ceiling: Nothing, rev: 0 }))
         `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
 
     it "keeps the draft and says why when the change is refused, and cancels back to the sheet" do
-      let draft = { chips: [], craving: "", ceiling: Nothing, choices: [], ceilings: [], status: Saving }
+      let draft = (draftOf lobbyAt.vibe) { craving = "tacos", status = Saving }
       fst (step (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) (Session (VibeRefused "Too many changes")))
         `shouldEqual` Active swiper { sheet = Just (VibeEditor draft { status = Refused "Too many changes" }) } (Swiping (restaurant "a"))
       fst (step (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) (KeyPressed "Escape"))
         `shouldEqual` Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))
-      -- The vibe arriving after the sheet was closed opens nothing
-      fst (step (Active swiper (Swiping (restaurant "a"))) (Session (VibeLoaded lobbyAt.vibe)))
-        `shouldEqual` Active swiper (Swiping (restaurant "a"))
 
     it "searches again once, when a heartbeat says the vibe changed" do
       let heard rev = Session (HeardBack (Just { people: [], matches: [], next: 10, vibeRev: rev }))

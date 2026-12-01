@@ -12,7 +12,7 @@ import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
 import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), Model(..), Screen(..), Searching(..), Sheet(..), Swiper, Wanted, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
+import Tender.Model (DraftStatus(..), changed, editable, loadingDraft, Model(..), Screen(..), Searching(..), Sheet(..), Swiper, Wanted, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
 import Tender.Types (Restaurant)
 import Tender.Vibe (Chip)
 
@@ -232,17 +232,23 @@ inSession swiper screen = case _ of
     Swiping _ -> Active swiper { sheet = toggle DetailsSheet swiper.sheet } screen /\ []
     _ -> unchanged []
   DismissWarning -> Active swiper { warningDismissed = true } screen /\ []
-  -- Changing the vibe for everyone starts from the group's vibe as it is now
-  EditVibe -> unchanged [ LoadVibe swiper.session ]
-  -- Late, once the session sheet it was asked from is gone: nothing to edit over
-  VibeLoaded v
-    | swiper.sheet == Just SessionSheet -> Active swiper { sheet = Just (VibeEditor (draftOf v)) } screen /\ []
-    | otherwise -> unchanged []
+  -- Changing the vibe for everyone: the editor opens at once, and fills in
+  -- with the group's vibe as it is now and what's on offer
+  EditVibe -> Active swiper { sheet = Just (VibeEditor (loadingDraft swiper.wanted)) } screen /\ [ LoadVibe swiper.session ]
+  -- Late, once the editor it was asked for is gone: nothing to fill in
+  VibeLoaded v -> case swiper.sheet of
+    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor (draftOf v)) } screen /\ []
+    _ -> unchanged []
+  VibeLoadFailed why -> case swiper.sheet of
+    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor d { status = CouldNotOpen why }) } screen /\ []
+    _ -> unchanged []
   EditChip id -> editing \d -> d { chips = if elem id d.chips then filter (_ /= id) d.chips else snoc d.chips id, status = Editing }
   EditCraving typed -> editing _ { craving = typed, status = Editing }
   EditCeiling most -> editing _ { ceiling = most, status = Editing }
+  -- Only a change is sent: the same vibe again would cost the group nothing
+  -- but still be a wasted tap
   ApplyVibe -> case swiper.sheet of
-    Just (VibeEditor d) | d.status /= Saving ->
+    Just (VibeEditor d) | editable d && changed d ->
       Active swiper { sheet = Just (VibeEditor d { status = Saving }) } screen
         /\ [ StoreWanted swiper.session { chips: d.chips, craving: d.craving, ceiling: d.ceiling } ]
     _ -> unchanged []
@@ -252,7 +258,10 @@ inSession swiper screen = case _ of
     | w.rev > swiper.wanted.rev ->
         Active swiper { sheet = Nothing, searching = Just Reloading } screen /\ [ SearchAgain swiper.user swiper.loc ]
     | otherwise -> Active swiper { sheet = Nothing } screen /\ []
-  VibeRefused why -> editing _ { status = Refused why }
+  -- The draft stays, so it can be tried again
+  VibeRefused why -> case swiper.sheet of
+    Just (VibeEditor d) | d.status == Saving -> Active swiper { sheet = Just (VibeEditor d { status = Refused why }) } screen /\ []
+    _ -> unchanged []
   CancelEdit -> case swiper.sheet of
     Just (VibeEditor _) -> Active swiper { sheet = Just SessionSheet } screen /\ []
     _ -> unchanged []
@@ -264,7 +273,8 @@ inSession swiper screen = case _ of
   stale found = found.rev < swiper.wanted.rev
   -- That search is no longer on its way; another one still is
   finished search = if swiper.searching == Just search then Nothing else swiper.searching
+  -- Edits wait while the vibe loads or the change is on its way
   editing change = case swiper.sheet of
-    Just (VibeEditor d) -> Active swiper { sheet = Just (VibeEditor (change d)) } screen /\ []
+    Just (VibeEditor d) | editable d -> Active swiper { sheet = Just (VibeEditor (change d)) } screen /\ []
     _ -> unchanged []
   showing id = map (\t -> t.match.id) swiper.toast == Just id

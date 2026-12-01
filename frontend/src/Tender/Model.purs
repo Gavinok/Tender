@@ -7,6 +7,9 @@ module Tender.Model
   , Draft
   , DraftStatus(..)
   , draftOf
+  , loadingDraft
+  , changed
+  , editable
   , Lobby
   , LobbySheet(..)
   , NoLocation
@@ -45,6 +48,7 @@ module Tender.Model
 import Prelude
 
 import Data.Array (cons, elem, filter, head, null, take, uncons)
+import Data.Foldable (all)
 import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Show.Generic (genericShow)
@@ -109,18 +113,24 @@ derive instance Generic Sheet _
 instance Show Sheet where
   show = genericShow
 
--- | The vibe being changed while swiping, with the chips and prices on offer
+-- | The vibe being changed while swiping, with the chips and prices on
+-- | offer, and the vibe it started from, so a change can be told apart
+-- | from none
 type Draft =
   { chips :: Array String
   , craving :: String
   , ceiling :: Maybe Int
   , choices :: Array Chip
   , ceilings :: Array Int
+  , was :: { chips :: Array String, craving :: Maybe String, ceiling :: Maybe Int }
   , status :: DraftStatus
   }
 
 data DraftStatus
-  = Editing
+  -- | Fetching the group's vibe and what's on offer
+  = Opening
+  | CouldNotOpen ErrorMessage
+  | Editing
   | Saving
   -- | The change didn't go through, with why, e.g. too many changes lately
   | Refused ErrorMessage
@@ -133,7 +143,34 @@ instance Show DraftStatus where
 -- | A draft of the group's vibe as it is now
 draftOf :: Vibe -> Draft
 draftOf v =
-  { chips: v.chips, craving: fromMaybe "" v.craving, ceiling: v.ceiling, choices: v.choices, ceilings: v.ceilings, status: Editing }
+  { chips: v.chips
+  , craving: fromMaybe "" v.craving
+  , ceiling: v.ceiling
+  , choices: v.choices
+  , ceilings: v.ceilings
+  , was: { chips: v.chips, craving: v.craving, ceiling: v.ceiling }
+  , status: Editing
+  }
+
+-- | The editor as it opens, from the vibe the cards came with, while the
+-- | group's vibe and what's on offer load
+loadingDraft :: Wanted -> Draft
+loadingDraft w =
+  (draftOf { chips: map _.id w.vibe, choices: [], locked: true, place: Nothing, craving: w.craving, ceiling: w.ceiling, ceilings: [] }) { status = Opening }
+
+-- | Whether the draft differs from the vibe it started from, chips in any order
+changed :: Draft -> Boolean
+changed d =
+  not (all (_ `elem` d.was.chips) d.chips && all (_ `elem` d.chips) d.was.chips)
+    || tidy d.craving /= d.was.craving
+    || d.ceiling /= d.was.ceiling
+
+-- | Whether the draft can be edited: not while it loads or saves
+editable :: Draft -> Boolean
+editable d = case d.status of
+  Editing -> true
+  Refused _ -> true
+  _ -> false
 
 -- | Open the sheet, or close it if it's the one open
 toggle :: ∀ a. Eq a => a -> Maybe a -> Maybe a

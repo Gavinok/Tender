@@ -10,7 +10,7 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Model (DraftStatus(..), draftOf, LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
@@ -62,7 +62,7 @@ spec = do
     it "offers to change the vibe from the session sheet, and shows the editor" do
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Change the vibe"
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Anything goes"
-      let draft = { chips: [ "patio" ], craving: "tacos", ceiling: Just 20, choices: [ patio, veggie ], ceilings: [ 20, 30 ], status: Editing }
+      let draft = (draftOf lobbyAt.vibe { chips = [ "patio" ], craving = Just "tacos", ceiling = Just 20, choices = [ patio, veggie ], ceilings = [ 20, 30 ] })
       renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"true\">☀️ Patio<"
       renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"false\">🥦 Veggie<"
       renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"true\">Under $20<"

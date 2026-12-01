@@ -66,7 +66,7 @@ data Effect
   | FirstSearch SessionId UserId (Either LocationProblem Loc)
   -- | Search the ring past this many metres while swiping: answers Widened
   | Widen UserId (Maybe Loc) Number
-  -- | Fetch the vibe to change it: answers VibeLoaded, or nothing if it failed
+  -- | Fetch the vibe to change it: answers VibeLoaded, or VibeLoadFailed with why
   | LoadVibe SessionId
   -- | Change the vibe for everyone: answers VibeApplied, or VibeRefused with why
   | StoreWanted SessionId WantedRequest

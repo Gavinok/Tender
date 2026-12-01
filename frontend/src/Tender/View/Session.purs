@@ -2,6 +2,7 @@
 -- | ways to invite more people or start over
 module Tender.View.Session
   ( sessionSheet
+  , wantedParts
   , searchFurther
   ) where
 
@@ -14,8 +15,7 @@ import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Message (InviteMessage(..), Message(..), SessionMessage(..))
-import Tender.Model (Swiper)
-import Tender.Vibe (Chip)
+import Tender.Model (Swiper, Wanted)
 import Tender.View.Button (Variant(..), button)
 import Tender.View.Icon (Icon(..))
 import Tender.View.Presence (presenceStrip)
@@ -41,13 +41,18 @@ reach swiper =
           else []
     )
 
+-- | The price ceiling, chips and craving, as shown to the group
+wantedParts :: Wanted -> Array String
+wantedParts { ceiling, vibe, craving } =
+  foldMap (\d -> [ "Under $" <> show d ]) ceiling <> map _.label vibe <> foldMap (\c -> [ "“" <> c <> "”" ]) craving
+
 -- | The session's price ceiling, vibe and craving, and a way to change them
-vibeLine :: Maybe Int -> Array Chip -> Maybe String -> Html Message
-vibeLine ceiling vibe craving =
+vibeLine :: Wanted -> Html Message
+vibeLine wanted =
   sheetSection "Vibe"
-    [ case foldMap (\d -> [ item ("Under $" <> show d) ]) ceiling <> map (item <<< _.label) vibe <> foldMap (pure <<< item <<< \c -> "“" <> c <> "”") craving of
+    [ case wantedParts wanted of
         [] -> HE.p [ HA.class' "text-ink/70" ] [ HE.text "Anything goes" ]
-        items -> HE.ul [ HA.class' "flex flex-wrap gap-2" ] items
+        parts -> HE.ul [ HA.class' "flex flex-wrap gap-2" ] (map item parts)
     -- For the whole group, so everyone's search follows
     , button Secondary Nothing "Change the vibe" (Session EditVibe)
     ]
@@ -66,7 +71,7 @@ sessionSheet swiper =
   sheet { title: "Your session", close: Session ToggleSession }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
         [ presenceStrip swiper.presence.people
-        , vibeLine swiper.wanted.ceiling swiper.wanted.vibe swiper.wanted.craving
+        , vibeLine swiper.wanted
         , reach swiper
         , sheetSection "Invite"
             [ if swiper.copied then button Secondary (Just Check) "Link copied!" (Invite ShareInvite)

@@ -17,6 +17,7 @@ import Flame.Html.Element as HE
 import Tender.Message (Message(..), SessionMessage(..))
 import Tender.Model (Swiper, Wanted)
 import Tender.View.Icon (Icon(..), icon)
+import Tender.View.Session (wantedParts)
 
 -- | Read out when a swipe is taken back, as the card's return is only seen
 broughtBack :: ∀ a. Swiper -> Html a
@@ -52,11 +53,6 @@ vibeNews wanted =
   describe = case wantedParts wanted of
     [] -> "anything goes"
     parts -> joinWith " · " parts
-
--- | The price ceiling, chips and craving, as shown to the group
-wantedParts :: Wanted -> Array String
-wantedParts { ceiling, vibe, craving } =
-  foldMap (\d -> [ "Under $" <> show d ]) ceiling <> map _.label vibe <> foldMap (\c -> [ "“" <> c <> "”" ]) craving
 
 -- | Shown while swipes are waiting to be sent
 offlineNotice :: ∀ a. Html a
