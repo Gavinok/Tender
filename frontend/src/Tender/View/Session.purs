@@ -1,5 +1,5 @@
--- | The session sheet: who's here, the vibe, how far the search goes, and
--- | ways to invite more people or start over
+-- | The session sheet: ways to invite more people, who's here, the vibe, how
+-- | far the search goes, and a way to start over
 module Tender.View.Session
   ( sessionSheet
   , searchFurther
@@ -63,13 +63,17 @@ sessionSheet :: Swiper -> Html Message
 sessionSheet swiper =
   sheet { title: "Your session", close: Session ToggleSession }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
-        [ presenceStrip swiper.presence.people
-        , vibeLine swiper.wanted.ceiling swiper.wanted.vibe swiper.wanted.craving
-        , reach swiper
-        , sheetSection "Invite"
-            [ if swiper.copied then button Secondary (Just Check) "Link copied!" (Invite ShareInvite)
+        -- Inviting first, as bringing in more people is what the sheet is
+        -- mostly opened for, and so a big group's list can't push it off
+        -- screen: the code for someone at the table, the link for anyone else
+        [ HE.div [ HA.class' "flex flex-col gap-3" ]
+            [ button Secondary (Just QrCode) "Show QR code" (Session ShowInviteCode)
+            , if swiper.copied then button Secondary (Just Check) "Link copied!" (Invite ShareInvite)
               else button Secondary (Just Share) "Share invite" (Invite ShareInvite)
             ]
+        , HE.div [ HA.class' "border-t-2 border-ink/10 pt-4" ] [ presenceStrip swiper.presence.people ]
+        , vibeLine swiper.wanted.ceiling swiper.wanted.vibe swiper.wanted.craving
+        , reach swiper
         , HE.div [ HA.class' "border-t-2 border-ink/10 pt-4" ]
             [ button Secondary (Just Plus) "Start a new session" NewSession ]
         ]

@@ -186,6 +186,12 @@ inSession swiper screen = case _ of
     Swiping _ -> Active swiper { sheet = toggle DetailsSheet swiper.sheet } screen /\ []
     _ -> unchanged []
   DismissWarning -> Active swiper { warningDismissed = true } screen /\ []
+  ShowInviteCode -> unchanged [ ReadInviteLink swiper.session ]
+  -- Late, once the session sheet it was asked from is gone: nothing to show over
+  InviteCodeShown link
+    | swiper.sheet == Just SessionSheet -> Active swiper { sheet = Just (InviteCode link) } screen /\ []
+    | otherwise -> unchanged []
+  HideInviteCode -> Active swiper { sheet = Just SessionSheet } screen /\ []
   where
   unchanged effects = Active swiper screen /\ effects
   showing id = map (\t -> t.match.id) swiper.toast == Just id

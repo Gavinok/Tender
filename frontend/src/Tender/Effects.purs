@@ -55,6 +55,8 @@ data Effect
   | LeaveVibeBox
   -- | Share the invite link, or copy it: answers LinkCopied when copied
   | ShareLink SessionId
+  -- | The invite link, to show as a QR code: answers InviteCodeShown
+  | ReadInviteLink SessionId
   -- | Save a craving still being typed, find where to search from (the
   -- | chosen place, or the user's location) and join: answers Started, or
   -- | FailedToLoad

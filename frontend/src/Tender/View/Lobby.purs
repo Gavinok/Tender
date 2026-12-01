@@ -1,4 +1,4 @@
-module Tender.View.Lobby (LobbyMessages, VibeMessages, lobby) where
+module Tender.View.Lobby (LobbyMessages, VibeMessages, lobby, bigCode) where
 
 import Prelude
 

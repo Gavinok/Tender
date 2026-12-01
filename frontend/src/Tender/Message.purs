@@ -126,6 +126,12 @@ data SessionMessage
   | ToggleMatches
   | ToggleSession
   | ToggleDetails
+  -- | Show the invite link's QR code over the session sheet
+  | ShowInviteCode
+  -- | The invite link, to show as a QR code
+  | InviteCodeShown Url
+  -- | Close the QR code, back to the session sheet
+  | HideInviteCode
   | DismissWarning
 
 derive instance Eq Message

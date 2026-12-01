@@ -50,6 +50,7 @@ run = case _ of
     attempt (liftEffect (shareLink session) >>= shareOrCopy) <#> case _ of
       Right Copied -> Just (Invite LinkCopied)
       _ -> Nothing
+  ReadInviteLink session -> liftEffect (shareLink session) <#> Just <<< Session <<< InviteCodeShown
   Join { session, craving, place } -> do
     for_ craving (void <<< setCraving session)
     located <- maybe geolocation (pure <<< Right <<< locOf) place

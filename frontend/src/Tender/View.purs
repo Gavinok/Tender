@@ -13,7 +13,7 @@ import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo)
 import Tender.Types (photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
-import Tender.View.Lobby (LobbyMessages, lobby)
+import Tender.View.Lobby (LobbyMessages, bigCode, lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
 import Tender.View.Notice (broughtBack, notice)
 import Tender.View.PlacePicker (PickerMessages, placePicker)
@@ -115,3 +115,4 @@ openSheet swiper screen = case _, screen of
   SessionSheet, _ -> sessionSheet swiper
   DetailsSheet, Swiping r -> detailsSheet swiper.wanted.vibe (Session ToggleDetails) r
   DetailsSheet, _ -> HE.text ""
+  InviteCode link, _ -> bigCode link (Session HideInviteCode)

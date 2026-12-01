@@ -72,6 +72,7 @@ closing = case _ of
   MatchesSheet -> ToggleMatches
   SessionSheet -> ToggleSession
   DetailsSheet -> ToggleDetails
+  InviteCode _ -> HideInviteCode
 
 -- | Initial state of the app
 init :: Model
