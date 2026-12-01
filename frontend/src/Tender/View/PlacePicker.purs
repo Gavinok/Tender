@@ -1,6 +1,6 @@
 -- | Saying where the group is eating, for when locations are wrong or
 -- | missing: type a neighbourhood, address or city, then pick a match
-module Tender.View.PlacePicker (placePicker, placeSearch, searchingNear) where
+module Tender.View.PlacePicker (PickerMessages, placePicker, placeSearch, searchingNear) where
 
 import Prelude
 
@@ -9,8 +9,12 @@ import Data.Maybe (Maybe(..), isJust, maybe)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.App (Picker)
+import Tender.Model (Lookup(..), Picker, looking, shownResults)
 import Tender.Types (Found, Place)
+
+-- | What the place lookup sends: open and close it, type, search, pick a
+-- | result, or go back to everyone's locations
+type PickerMessages a = { open :: a, clear :: a, query :: String -> a, find :: a, choose :: Found -> a, close :: a }
 
 placePicker
   :: ∀ a r
@@ -46,15 +50,15 @@ placeSearch picker { query, find, choose } =
         , HE.button
             [ HA.type' "submit"
             , HA.class' "rounded-lg border-2 border-ink bg-brand-500 px-4 py-2 font-bold text-white disabled:opacity-60"
-            , HA.disabled picker.searching
+            , HA.disabled (looking picker.lookup)
             ]
-            [ HE.text if picker.searching then "Looking…" else "Search" ]
+            [ HE.text if looking picker.lookup then "Looking…" else "Search" ]
         ]
-    , case picker.problem, picker.results of
-        Just problem, _ -> HE.p [ HA.class' "text-sm font-bold text-ink/70" ] [ HE.text problem ]
-        Nothing, Just found | null found -> HE.p [ HA.class' "text-sm text-ink/70" ] [ HE.text "Nothing matched. Try a neighbourhood or city." ]
-        Nothing, Just found -> HE.ul [ HA.class' "flex flex-col gap-2" ] (map (result choose) found)
-        Nothing, Nothing -> HE.text ""
+    , case picker.lookup, shownResults picker.lookup of
+        LookupFailed problem, _ -> HE.p [ HA.class' "text-sm font-bold text-ink/70" ] [ HE.text problem ]
+        _, Just found | null found -> HE.p [ HA.class' "text-sm text-ink/70" ] [ HE.text "Nothing matched. Try a neighbourhood or city." ]
+        _, Just found -> HE.ul [ HA.class' "flex flex-col gap-2" ] (map (result choose) found)
+        _, Nothing -> HE.text ""
     ]
 
 result :: ∀ a. (Found -> a) -> Found -> Html a

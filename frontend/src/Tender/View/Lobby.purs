@@ -1,23 +1,29 @@
-module Tender.View.Lobby (lobby) where
+module Tender.View.Lobby (LobbyMessages, VibeMessages, lobby) where
 
 import Prelude
 
-import Data.Monoid (guard)
-
+import Data.Array (elem, filter, null)
 import Data.Int (fromString)
-import Data.Maybe (Maybe(..), isJust, isNothing, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
+import Data.Monoid (guard)
 import Data.String (Pattern(..), contains, toLower, trim)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Data.Array (elem, filter, null)
-import Tender.App (Lobby)
+import Tender.Model (Lobby, LobbySheet(..))
 import Tender.QR (qrDataUrl)
+import Tender.Types (Url)
 import Tender.View.Button (Variant(..), button)
 import Tender.View.Icon (Icon(..), icon)
-import Tender.View.PlacePicker (placeSearch, searchingNear)
-import Tender.Types (Found, Url)
-import Tender.View.Sheet (sheet)
+import Tender.View.PlacePicker (PickerMessages, placeSearch, searchingNear)
+import Tender.View.Sheet as Sheet
+
+-- | What the lobby's controls send
+type LobbyMessages a = { share :: a, start :: a, bigQR :: a, vibe :: VibeMessages a, picker :: PickerMessages a }
+
+-- | What the vibe box sends: toggle or pick a chip, open and close the box,
+-- | type a craving, or set the price
+type VibeMessages a = { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }
 
 -- | Invite people to the session, then start. Everything fits on a phone:
 -- | the vibe is one box whose suggestions open on tap, the QR code takes
@@ -25,9 +31,9 @@ import Tender.View.Sheet (sheet)
 lobby
   :: ∀ a
    . Lobby
-  -> { share :: a, start :: a, bigQR :: a, vibe :: { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }, picker :: { open :: a, clear :: a, query :: String -> a, find :: a, choose :: Found -> a, close :: a } }
+  -> LobbyMessages a
   -> Html a
-lobby l@{ link, copied, vibe, picker, bigQR, placeChanged } on =
+lobby l@{ link, copied, vibe, sheet, placeChanged } on =
   HE.div [ HA.class' "flex min-h-0 flex-1 flex-col items-center gap-3 text-center" ]
     ( [ HE.div_
           [ HE.h1 [ HA.class' "font-display text-3xl leading-tight" ] [ HE.text "Where should we eat?" ]
@@ -56,17 +62,16 @@ lobby l@{ link, copied, vibe, picker, bigQR, placeChanged } on =
           ]
       ]
         <>
-          ( case picker of
-              Just p | not vibe.locked ->
-                [ sheet { title: "Where are you eating?", close: on.picker.close }
-                    -- Going back to everyone's locations lives here, so the lobby has one link
-                    ( [ placeSearch p on.picker ]
-                        <> if isJust vibe.place then [ HE.div [ HA.class' "mt-4 border-t-2 border-ink/10 pt-4" ] [ button Secondary (Just MapPin) "Use our locations" on.picker.clear ] ] else []
-                    )
-                ]
-              _ -> []
-          )
-        <> if bigQR then [ bigCode link on.bigQR ] else []
+          case sheet of
+            Just (PlacePicker p) | not vibe.locked ->
+              [ Sheet.sheet { title: "Where are you eating?", close: on.picker.close }
+                  -- Going back to everyone's locations lives here, so the lobby has one link
+                  ( [ placeSearch p on.picker ]
+                      <> if isJust vibe.place then [ HE.div [ HA.class' "mt-4 border-t-2 border-ink/10 pt-4" ] [ button Secondary (Just MapPin) "Use our locations" on.picker.clear ] ] else []
+                  )
+              ]
+            Just BigQR -> [ bigCode link on.bigQR ]
+            _ -> []
     )
 
 -- | The QR code as big as the screen allows
@@ -96,9 +101,9 @@ bigCode link close =
 vibeBox
   :: ∀ a
    . Lobby
-  -> { toggle :: String -> a, pick :: String -> a, open :: a, close :: a, draft :: String -> a, price :: Maybe Int -> a }
+  -> VibeMessages a
   -> Html a
-vibeBox { vibe, vibeOpen, draft } on =
+vibeBox l@{ vibe } on =
   HE.section [ HA.class' "-mx-4 flex w-[calc(100%+2rem)] flex-col gap-1 mouse:mx-0 mouse:w-full", HA.createAttribute "aria-label" "Vibe" ]
     [ HE.form [ HA.class' "mx-4 mouse:mx-0", HA.onSubmit on.close ]
         -- One line while closed, scrolling sideways if it's full, so the
@@ -128,6 +133,8 @@ vibeBox { vibe, vibeOpen, draft } on =
           (map suggestion suggested <> guard vibeOpen [ done ])
     ]
   where
+  vibeOpen = isJust l.vibeBox
+  draft = fromMaybe "" l.vibeBox
   chosen = filter (\c -> elem c.id vibe.chips) vibe.choices
   typed = toLower (trim draft)
   suggested = filter (\c -> not (elem c.id vibe.chips) && (not vibeOpen || contains (Pattern typed) (toLower c.label))) vibe.choices

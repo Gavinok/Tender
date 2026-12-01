@@ -1,320 +1,40 @@
+-- | The app follows the Elm architecture (through Flame): `view` draws the
+-- | model, the user and the server send messages, and `step` returns the
+-- | next model and the effects to carry out, as data. `update` is `step`
+-- | with its effects run. Where things live:
+-- |
+-- | - `Tender.Model`: the model, each screen's state, and pure functions on them
+-- | - `Tender.Message`: every message, a type per area
+-- | - `Tender.App` (here): `step` for messages that apply anywhere (errors,
+-- |   keys, joining, the place lookup, inviting), handing the rest to
+-- |   - `Tender.App.Lobby`: choosing the vibe, and starting
+-- |   - `Tender.App.Session`: swiping, undo, matches, who's here, sheets
+-- | - `Tender.Effects`: the effects `step` asks for, and how long they wait
+-- | - `Tender.Run`: carries them out, the only part that talks to the server
+-- |   and the browser (through `Tender.Api` and `Tender.Browser`)
+-- | - `Tender.View` and `Tender.View.*`: what each model looks like
 module Tender.App
-  ( Message(..)
-  , Model(..)
-  , Screen(..)
+  ( init
+  , step
+  , keyMessage
   , locationText
-  , Lobby
-  , Picker
-  , Swiper
-  , Decision
-  , Swipe
-  , canUndo
-  , Toast
-  , init
   , update
   ) where
 
 import Prelude
 
-import Data.Monoid (guard)
-
-import Data.Array (cons, drop, elem, filter, head, length, null, snoc, take, uncons)
-import Data.Bifunctor (lmap)
+import Data.Either (either)
+import Data.Maybe (Maybe(..), maybe)
 import Data.String (trim)
-import Data.Either (Either(..), either)
-import Data.Generic.Rep (class Generic)
-import Data.Show.Generic (genericShow)
-import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
-import Effect.Aff (Aff, Milliseconds(..), attempt, delay)
-import Effect.Class (liftEffect)
-import Data.Tuple (Tuple)
 import Data.Tuple.Nested ((/\))
 import Flame (Update)
-import Tender.Api (ApiError(..), PresenceResponse, createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, UndoResponse, undo)
-import Data.Int (toNumber)
-import Tender.Vibe (Chip, Vibe)
-import Tender.Swipe (flyOut)
-import Tender.Swipe as Swipe
-import Tender.Browser (LocationProblem(..), Shared(..), confirmLeave, existingSession, leaveField, geolocation, reload, rememberSession, rememberUser, rememberedUser, shareLink, shareOrCopy, startNewSession, tabHidden, vibrate)
-import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, SessionId, Url, UserId)
-
--- | What we know once the user has joined a session
-type Swiper =
-  { session :: SessionId
-  , user :: UserId
-  -- | Nothing when the browser couldn't find the user, who then gets the
-  -- | session's location
-  , loc :: Maybe Loc
-  -- | How far the session searches, in metres, and how far it can go
-  , radius :: Number
-  , maxRadius :: Number
-  -- | Whether a wider search is already on its way
-  , widening :: Boolean
-  -- | Restaurants still to show, fetched once when swiping starts
-  , upcoming :: Array Restaurant
-  -- | Which of the current card's photos is showing
-  , photo :: Int
-  -- | Whether the current card's details sheet is open
-  , detailsOpen :: Boolean
-  -- | Restaurants someone else in the session liked, shown first and badged
-  , othersLiked :: Array RestaurantId
-  -- | Restaurants this person liked, newest first, to show when one becomes a match
-  , liked :: Array Restaurant
-  , matches :: Array Restaurant
-  -- | Everyone in the session, as of the last heartbeat
-  , people :: Array Person
-  -- | Seconds until the next heartbeat, as the backend last said
-  , heartbeatIn :: Int
-  -- | Whether the list of matches is open
-  , showMatches :: Boolean
-  -- | Whether the sheet with who's here, the vibe and the invite is open
-  , showSession :: Boolean
-  -- | Show that the invite link was just copied
-  , copied :: Boolean
-  -- | Whether they closed the warning that their location wasn't found
-  , warningDismissed :: Boolean
-  -- | A match after the first, mentioned over the cards until the next swipe
-  , toast :: Maybe Toast
-  -- | Swipes the server hasn't heard yet, oldest first, sent again in the background
-  , unsent :: Array Decision
-  -- | The session's vibe chips
-  , vibe :: Array Chip
-  -- | What the group typed it's craving
-  , craving :: Maybe String
-  -- | The most a meal can cost a person, in dollars
-  , ceiling :: Maybe Int
-  -- | The last few swipes, newest first, to take back
-  , history :: Array Swipe
-  -- | A swipe or an undo is on its way to the server, so undo waits: it
-  -- | could otherwise overtake the swipe it takes back
-  , waiting :: Boolean
-  -- | The swipe just taken back, whose card flies back in from its side
-  , returned :: Maybe Swipe
-  }
-
--- | A swipe that can be taken back, unless it made a match
-type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
-
--- | How many swipes can be taken back in a row
-undoDepth :: Int
-undoDepth = 5
-
--- | A match mentioned over the cards. `leaving` while it slides away.
-type Toast = { match :: Restaurant, leaving :: Boolean }
-
--- | A swipe
-type Decision = { id :: RestaurantId, liked :: Boolean }
-
--- | What a user who has joined a session is looking at
-data Screen
-  = Fetching
-  | Swiping Restaurant
-  | Matched Restaurant
-  | NoneLeft
-
-type Lobby =
-  { session :: SessionId
-  , link :: Url
-  -- | Show that the link was just copied
-  , copied :: Boolean
-  , vibe :: Vibe
-  -- | Open while someone is choosing where the group is eating
-  , picker :: Maybe Picker
-  -- | Whether the QR code is shown full screen, for scanning across a table
-  , bigQR :: Boolean
-  -- | Someone else just changed where the group is eating, so it's pointed out
-  , placeChanged :: Boolean
-  -- | Whether the vibe box is open, showing the chips as suggestions
-  , vibeOpen :: Boolean
-  -- | The craving as it's being typed, saved on Enter, Done or leaving the box
-  , draft :: String
-  }
-
--- | Looking up where the group is eating. `results` is Nothing until the
--- | first lookup comes back.
-type Picker =
-  { query :: String
-  , results :: Maybe (Array Found)
-  , searching :: Boolean
-  , problem :: Maybe ErrorMessage
-  }
-
--- | The model represents the state of the app
-data Model
-  = Loading
-  -- | Waiting to start, with the link others can use to join
-  | QR Lobby
-  | Active Swiper Screen
-  | ServerError ErrorMessage
-  -- | Joined, but there's no location to search from: the user's couldn't be
-  -- | found and nobody else in the session has one yet
-  | NeedLocation { session :: SessionId, user :: UserId, message :: ErrorMessage, picker :: Maybe Picker }
-
-derive instance Eq Screen
-derive instance Generic Screen _
-instance Show Screen where
-  show = genericShow
-
-derive instance Eq Model
-derive instance Generic Model _
-instance Show Model where
-  show = genericShow
-
--- | This datatype is used to signal events to `update`
-data Message
-  = DetermineSession
-  | JoinSession SessionId Url
-  | StartSwiping
-  -- | Joined, with the user's location or why it couldn't be found
-  | Started SessionId UserId (Either LocationProblem Loc)
-  -- | The search had no location to use, with why the user's couldn't be
-  -- | found and what the server said
-  | LocationFailed SessionId UserId LocationProblem ErrorMessage
-  -- | Ask for the user's location again, staying in the session
-  | RetryLocation
-  -- | Choosing where the group is eating, instead of using locations
-  | OpenPicker
-  | ClosePicker
-  | PlaceQuery String
-  | FindPlaces
-  | PlacesFound (Either ErrorMessage (Array Found))
-  | ChoosePlace Found
-  -- | Back to everyone's own locations
-  | ClearPlace
-  | Like
-  | Dislike
-  -- | Take back the last swipe
-  | Undo
-  -- | The server's answer to taking back this swipe, or Nothing if it
-  -- | couldn't be reached
-  | Undid Swipe (Maybe UndoResponse)
-  -- | A swipe couldn't be sent, so it's kept to try again
-  | NotSent Decision
-  | RetryUnsent
-  -- | The oldest unsent swipe got through
-  | Resent
-  -- | A key pressed anywhere on the page
-  | KeyPressed String
-  -- | Skip past the current match and keep swiping
-  | Continue
-  -- | The restaurants in the new ring after searching further while swiping
-  | Widened { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, radius :: Number, maxRadius :: Number }
-  | Loaded { restaurants :: Array Restaurant, othersLiked :: Array RestaurantId, vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, radius :: Number, maxRadius :: Number }
-  | SearchFurther
-  | NextPhoto
-  | PreviousPhoto
-  | ToggleDetails
-  | ToggleChip String
-  -- | The most a meal can cost a person, or Nothing for any price
-  | SetCeiling (Maybe Int)
-  -- | A chip picked from the suggestions, which stands in for typing
-  | PickChip String
-  -- | The vibe box was tapped into
-  | OpenVibe
-  -- | Done with the vibe box
-  | CloseVibe
-  | DraftCraving String
-  | SaveCraving
-  -- | The vibe as saved after this person changed it
-  | VibeSaved Vibe
-  -- | The vibe as fetched by the lobby's regular check, which then schedules the next one
-  | VibePolled Vibe
-  | PollVibe
-  -- | The decision on this restaurant is saved. Brings the session's matches
-  -- | this person is part of, including ones others completed since.
-  | Decided { id :: RestaurantId, liked :: Boolean, matches :: Array RestaurantId, othersLiked :: Array RestaurantId, people :: Array Person }
-  -- | Time to tell the server the user is still here
-  | Heartbeat
-  -- | Who is in the session and the user's matches, or Nothing if the
-  -- | heartbeat failed
-  | HeardBack (Maybe PresenceResponse)
-  | FailedToLoad ErrorMessage
-  -- | Start again from the session in the url
-  | Retry
-  -- | Leave this session for a new one
-  | NewSession
-  | ToggleMatches
-  | ToggleSession
-  -- | Stop mentioning this match over the cards, if it's still the one shown
-  | HideToast RestaurantId
-  -- | The toast has slid away
-  | ToastGone RestaurantId
-  | ToggleQR
-  -- | Stop pointing out that the place changed
-  | PlaceSeen
-  | DismissWarning
-  | ShareInvite
-  | LinkCopied
-  | HideCopied
-
--- | A swipe that didn't get through is kept, unless the session is gone
-swipeFailed :: Decision -> ApiError -> Message
-swipeFailed d = case _ of
-  Failed _ -> NotSent d
-  other -> failed other
-
--- | Wait a few seconds, then send the unsent swipes again
-retryLater :: Aff (Maybe Message)
-retryLater = delay (Milliseconds 5000.0) $> Just RetryUnsent
-
--- | Whether the newest swipe can be taken back now: nothing is on its way to
--- | the server or waiting to be sent, it didn't make a match, and a card or
--- | the out-of-restaurants screen is showing
-canUndo :: Swiper -> Screen -> Boolean
-canUndo swiper screen = not swiper.waiting && null swiper.unsent && maybe false (not <<< _.matched) (head swiper.history) && showing
-  where
-  showing = case screen of
-    Swiping _ -> true
-    NoneLeft -> true
-    _ -> false
-
--- | Add a swipe to the ones that can be taken back, keeping the last few
-remember :: Swipe -> Array Swipe -> Array Swipe
-remember swipe history = take undoDepth (cons swipe history)
-
--- | The newest swipe made a match after all
-markMatched :: Array Swipe -> Array Swipe
-markMatched history = case uncons history of
-  Just { head: newest, tail } -> cons newest { matched = true } tail
-  Nothing -> history
-
--- | A typed craving, or Nothing for blank
-tidy :: String -> Maybe String
-tidy typed = if trim typed == "" then Nothing else Just (trim typed)
-
--- | Whether the vibe box has a craving typed that isn't saved yet
-unsaved :: Lobby -> Boolean
-unsaved lobby = lobby.vibeOpen && tidy lobby.draft /= lobby.vibe.craving
-
--- | Whether a sheet is covering the cards
-sheetOpen :: Swiper -> Boolean
-sheetOpen swiper = swiper.showMatches || swiper.showSession || swiper.detailsOpen
-
--- | Show a failed request to the user
-failed :: ApiError -> Message
-failed = FailedToLoad <<< errorText
-
-newPicker :: Picker
-newPicker = { query: "", results: Nothing, searching: false, problem: Nothing }
-
-pickerOf :: Model -> Maybe Picker
-pickerOf = case _ of
-  QR lobby -> lobby.picker
-  NeedLocation n -> n.picker
-  _ -> Nothing
-
--- | Change the open picker, wherever it is
-withPicker :: Model -> (Maybe Picker -> Maybe Picker) -> Model
-withPicker model f = case model of
-  QR lobby -> QR lobby { picker = f lobby.picker }
-  NeedLocation n -> NeedLocation n { picker = f n.picker }
-  _ -> model
-
-toPlace :: Found -> Place
-toPlace f = { name: f.name, latitude: f.latitude, longitude: f.longitude }
-
-locOf :: Place -> Loc
-locOf p = { latitude: p.latitude, longitude: p.longitude }
+import Tender.App.Lobby (inLobby)
+import Tender.App.Session (inSession)
+import Tender.Browser (LocationProblem(..))
+import Tender.Effects (Effect(..), Updated, copiedFor, firstHeartbeat)
+import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
+import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), looking, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, shownResults, toPlace, withPicker)
+import Tender.Run (run)
 
 -- | What went wrong finding the user's location, and what they can do
 locationText :: LocationProblem -> String
@@ -326,375 +46,102 @@ locationText = case _ of
   TimedOut -> "Finding your location took too long."
   Unsupported -> "This browser can't share your location with Tender."
 
-errorText :: ApiError -> ErrorMessage
-errorText = case _ of
-  NotFound e -> e
-  Failed e -> e
+-- | What a key does, if anything. Escape closes whatever is on top: in the
+-- | lobby the big QR code or the place lookup, then the vibe box; while
+-- | swiping the match screen, then a sheet. Undo and the arrow keys don't
+-- | reach past an open sheet.
+keyMessage :: Model -> String -> Maybe Message
+keyMessage model key = case model, key of
+  InLobby lobby, "Escape" -> case lobby.sheet, lobby.vibeBox of
+    Just BigQR, _ -> Just (Lobby ToggleQR)
+    Just (PlacePicker _), _ -> Just (Picker ClosePicker)
+    Nothing, Just _ -> Just (Lobby CloseVibe)
+    Nothing, Nothing -> Nothing
+  Active _ (Matched _), "Escape" -> Just (Session Continue)
+  Active swiper _, "Escape" -> Session <<< closing <$> swiper.sheet
+  Active swiper _, _ | sheetOpen swiper -> Nothing
+  Active _ _, "Backspace" -> Just (Session Undo)
+  Active _ _, "z" -> Just (Session Undo)
+  Active _ (Swiping _), "ArrowRight" -> Just (Session Like)
+  Active _ (Swiping _), "ArrowLeft" -> Just (Session Dislike)
+  _, _ -> Nothing
 
-orFail :: ∀ a. (a -> Message) -> Either ApiError a -> Message
-orFail = either failed
-
--- | Show the next restaurant, or say there are none left
-advance :: Swiper -> Tuple Model (Array (Aff (Maybe Message)))
-advance swiper = case uncons swiper.upcoming of
-  Nothing -> Active swiper { returned = Nothing } NoneLeft /\ []
-  Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, detailsOpen = false, returned = Nothing } (Swiping head) /\ []
-
--- | Mention a match over whatever screen follows
-withToast :: Restaurant -> Tuple Model (Array (Aff (Maybe Message))) -> Model
-withToast m (shown /\ _) = case shown of
-  Active s screen -> Active s { toast = Just { match: m, leaving: false } } screen
-  other -> other
-
--- | How long until the next heartbeat. More often while out of cards, where
--- | someone is waiting to hear about matches.
-seconds :: Int -> Milliseconds
-seconds n = Milliseconds (1000.0 * toNumber n)
-
--- | Restaurants the user liked that are in the matches and weren't before,
--- | newest first, with them added to the user's matches
-newMatches :: Array RestaurantId -> Swiper -> { new :: Array Restaurant, swiper :: Swiper }
-newMatches ids swiper =
-  let
-    new = filter (\l -> elem l.id ids && not (elem l.id (_.id <$> swiper.matches))) swiper.liked
-  in
-    { new, swiper: swiper { matches = new <> swiper.matches } }
-
--- | Restaurants someone else liked first, otherwise keeping the order
-likedFirst :: Array RestaurantId -> Array Restaurant -> Array Restaurant
-likedFirst ids rs = filter liked rs <> filter (not <<< liked) rs
-  where
-  liked r = elem r.id ids
-
--- | Fetch the session's vibe. A failed check keeps what is shown and tries again later.
-pollVibe :: SessionId -> Aff (Maybe Message)
-pollVibe session = getVibe session >>= case _ of
-  Right v -> pure $ Just (VibePolled v)
-  Left _ -> delay (Milliseconds 3000.0) $> Just PollVibe
+-- | The message that closes the sheet
+closing :: Sheet -> SessionMessage
+closing = case _ of
+  MatchesSheet -> ToggleMatches
+  SessionSheet -> ToggleSession
+  DetailsSheet -> ToggleDetails
 
 -- | Initial state of the app
 init :: Model
 init = Loading
 
--- | `update` is called to handle events
+-- | `step`, as Flame runs it: with its effects carried out
 update :: Update Model Message
-update model = case model, _ of
+update model message = map (map run) (step model message)
+
+-- | The next model, and the effects to carry out. Pure, so the tests can
+-- | check exactly what each message does.
+step :: Model -> Message -> Updated
+step model = case model, _ of
   _, FailedToLoad e -> ServerError e /\ []
-  _, Retry -> model /\ [ liftEffect reload $> Nothing ]
-  _, NewSession -> model /\
-    [ liftEffect do
-        leave <- confirmLeave
-        when leave startNewSession
-        pure Nothing
-    ]
-
-  _, DetermineSession -> model /\
-    [ Just <$> do
-        found <- liftEffect existingSession
-        session <- maybe createSession (pure <<< Right) found
-        case session of
-          Left e -> pure $ failed e
-          Right s -> liftEffect do
-            rememberSession s
-            JoinSession s <$> shareLink s
-    ]
+  _, KeyPressed key -> maybe (model /\ []) (step model) (keyMessage model key)
+  _, Retry -> model /\ [ Reload ]
+  _, NewSession -> model /\ [ ConfirmNewSession ]
+  _, DetermineSession -> model /\ [ OpenSession ]
   _, JoinSession session link ->
-    QR { session, link, copied: false, vibe: { chips: [], choices: [], locked: false, place: Nothing, craving: Nothing, ceiling: Nothing, ceilings: [] }, picker: Nothing, bigQR: false, placeChanged: false, vibeOpen: false, draft: "" } /\ [ pollVibe session ]
-  -- Keeps checking while in the lobby so everyone sees the same chips; stops once swiping
-  -- A place someone else changed is pointed out for a few seconds. Not on
-  -- the first check, which only brings what the lobby already had.
-  QR lobby, VibePolled v ->
-    let
-      changed = not (null lobby.vibe.choices) && v.place /= lobby.vibe.place
-    in
-      QR lobby { vibe = v, placeChanged = changed || lobby.placeChanged }
-        /\ ([ delay (Milliseconds 3000.0) $> Just PollVibe ] <> if changed then [ delay (Milliseconds 3000.0) $> Just PlaceSeen ] else [])
-  QR lobby, PlaceSeen -> QR lobby { placeChanged = false } /\ []
-  QR { session }, PollVibe -> model /\ [ pollVibe session ]
-  QR lobby, VibeSaved v -> QR lobby { vibe = v } /\ []
-  QR lobby, ToggleChip id | not lobby.vibe.locked ->
-    let
-      chosen = if elem id lobby.vibe.chips then filter (_ /= id) lobby.vibe.chips else snoc lobby.vibe.chips id
-    in
-      QR lobby { vibe = lobby.vibe { chips = chosen } }
-        /\ [ setVibe lobby.session chosen <#> either (const Nothing) (Just <<< VibeSaved) ]
-  -- Shared like the chips: shown at once, then saved
-  QR lobby, SetCeiling most | not lobby.vibe.locked ->
-    QR lobby { vibe = lobby.vibe { ceiling = most } }
-      /\ [ setCeiling lobby.session most <#> either (const Nothing) (Just <<< VibeSaved) ]
-  -- The vibe box: tapping in shows the chips as suggestions, and picking
-  -- one stands in for typing it, so what was typed goes. The craving is
-  -- saved on Enter, Done or Start swiping, not on every keystroke, and
-  -- the lobby's regular check leaves what's being typed alone.
-  -- Just added to the box. The typed text was only filtering the
-  -- suggestions, so it goes, and so does the keyboard: on iPhones tapping
-  -- a button leaves the cursor in the box.
-  QR lobby, PickChip id | not lobby.vibe.locked ->
-    let
-      picked /\ effects = update (QR lobby { draft = "" }) (ToggleChip id)
-    in
-      picked /\ (effects <> [ liftEffect (leaveField "vibe-box") $> Nothing ])
-  QR lobby, OpenVibe | not lobby.vibe.locked && not lobby.vibeOpen ->
-    QR lobby { vibeOpen = true, draft = fromMaybe "" lobby.vibe.craving } /\ []
-  QR lobby, DraftCraving typed -> QR lobby { draft = typed } /\ []
-  QR lobby, SaveCraving | unsaved lobby ->
-    QR lobby { vibe = lobby.vibe { craving = tidy lobby.draft } }
-      /\ [ setCraving lobby.session lobby.draft <#> either (const Nothing) (Just <<< VibeSaved) ]
-  QR _, CloseVibe ->
-    let
-      saved /\ effects = update model SaveCraving
-    in
-      case saved of
-        QR l -> QR l { vibeOpen = false } /\ (effects <> [ liftEffect (leaveField "vibe-box") $> Nothing ])
-        other -> other /\ effects
-  QR { link }, ShareInvite -> model /\
-    [ attempt (shareOrCopy link) <#> case _ of
-        Right Copied -> Just LinkCopied
-        _ -> Nothing
-    ]
-  QR lobby, LinkCopied ->
-    QR lobby { copied = true } /\ [ delay (Milliseconds 2000.0) $> Just HideCopied ]
-  QR lobby, HideCopied -> QR lobby { copied = false } /\ []
-  QR lobby, ToggleQR -> QR lobby { bigQR = not lobby.bigQR } /\ []
-  -- Escape closes whatever is on top: the big QR code, the place lookup, then the vibe box
-  QR lobby, KeyPressed "Escape" | lobby.bigQR -> update model ToggleQR
-  QR lobby, KeyPressed "Escape" | isJust lobby.picker -> update model ClosePicker
-  QR lobby, KeyPressed "Escape" | lobby.vibeOpen -> update model CloseVibe
-  -- Inviting more people from the session sheet once swiping
-  Active { session } _, ShareInvite -> model /\
-    [ attempt (liftEffect (shareLink session) >>= shareOrCopy) <#> case _ of
-        Right Copied -> Just LinkCopied
-        _ -> Nothing
-    ]
-  Active swiper screen, LinkCopied ->
-    Active swiper { copied = true } screen /\ [ delay (Milliseconds 2000.0) $> Just HideCopied ]
-  Active swiper screen, HideCopied -> Active swiper { copied = false } screen /\ []
-
-  -- Without a location the user can still join, and gets the session's
-  -- With a place chosen, nobody needs their location
-  -- A craving still being typed is saved first, so the search uses it
-  QR lobby@{ session, vibe }, StartSwiping -> model /\
-    [ do
-        when (unsaved lobby) $ void $ setCraving session lobby.draft
-        located <- maybe geolocation (pure <<< Right <<< locOf) vibe.place
-        returning <- liftEffect $ rememberedUser session
-        joined <- joinSession session returning
-        case joined of
-          Right u -> liftEffect (rememberUser session u) $> Just (Started session u located)
-          Left e -> pure $ Just $ failed e
-    ]
+    InLobby (newLobby session link) /\ [ CheckVibe session ]
   _, Started session user located ->
-    let
-      loc = either (const Nothing) Just located
-      -- Only reached when nobody else in the session has a location either
-      noLocation problem e = LocationFailed session user problem (errorText e)
-    in
-      Active { session, user, loc, radius: 0.0, maxRadius: 0.0, widening: false, upcoming: [], photo: 0, detailsOpen: false, othersLiked: [], liked: [], matches: [], people: [], heartbeatIn: 10, showMatches: false, showSession: false, copied: false, toast: Nothing, unsent: [], warningDismissed: false, vibe: [], craving: Nothing, ceiling: Nothing, history: [], waiting: false, returned: Nothing } Fetching
-        /\
-          [ Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
-          -- Soon after the search, so the server knows what the user was shown
-          , delay (Milliseconds 2000.0) $> Just Heartbeat
-          ]
+    Active (newSwiper session user (either (const Nothing) Just located)) Fetching
+      /\ [ FirstSearch session user located, After firstHeartbeat (Session Heartbeat) ]
   _, LocationFailed session user problem serverSaid ->
     NeedLocation { session, user, message: locationText problem <> " " <> serverSaid, picker: Nothing } /\ []
-  NeedLocation { session, user }, RetryLocation ->
-    Loading /\ [ Just <<< Started session user <$> geolocation ]
+  NeedLocation { session, user }, RetryLocation -> Loading /\ [ Locate session user ]
+  _, Picker message -> picking model message
+  _, Invite message -> inviting model message
+  InLobby lobby, Lobby message -> inLobby lobby message
+  Active swiper screen, Session message -> inSession swiper screen message
+  -- A message for somewhere the user has left, e.g. a late reply
+  _, _ -> model /\ []
 
-  -- Choosing where the group is eating, from the lobby or when there's no location
-  QR lobby, OpenPicker | not lobby.vibe.locked -> QR lobby { picker = Just newPicker } /\ []
-  NeedLocation n, OpenPicker -> NeedLocation n { picker = Just newPicker } /\ []
-  _, ClosePicker -> withPicker model (const Nothing) /\ []
-  _, PlaceQuery q -> withPicker model (map _ { query = q }) /\ []
-  _, FindPlaces -> case pickerOf model of
-    -- The backend says if it's too short or long, as it checks anyway
-    Just p | not p.searching ->
-      withPicker model (map _ { searching = true, problem = Nothing })
-        /\ [ Just <<< PlacesFound <<< lmap errorText <$> findPlaces (trim p.query) ]
+-- | The place lookup, open in the lobby or when there's no location
+picking :: Model -> PickerMessage -> Updated
+picking model = case _ of
+  OpenPicker -> case model of
+    InLobby lobby | not lobby.vibe.locked -> InLobby lobby { sheet = Just (PlacePicker newPicker) } /\ []
+    NeedLocation n -> NeedLocation n { picker = Just newPicker } /\ []
     _ -> model /\ []
-  _, PlacesFound found ->
-    withPicker model (map \p -> either (\e -> p { searching = false, problem = Just e }) (\fs -> p { searching = false, results = Just fs }) found) /\ []
-  QR lobby, ChoosePlace f | not lobby.vibe.locked ->
-    let
-      place = toPlace f
-    in
-      QR lobby { picker = Nothing, vibe = lobby.vibe { place = Just place } }
-        /\ [ setPlace lobby.session (Just place) <#> either (const Nothing) (Just <<< VibeSaved) ]
-  QR lobby, ClearPlace | not lobby.vibe.locked ->
-    QR lobby { picker = Nothing, vibe = lobby.vibe { place = Nothing } }
-      /\ [ setPlace lobby.session Nothing <#> either (const Nothing) (Just <<< VibeSaved) ]
-  -- Nobody has a location yet, so the session isn't locked and this sticks
-  NeedLocation { session, user }, ChoosePlace f ->
-    let
-      place = toPlace f
-    in
-      Loading /\ [ setPlace session (Just place) $> Just (Started session user (Right (locOf place))) ]
-  Active swiper Fetching, Loaded found ->
-    advance swiper
-      { upcoming = likedFirst found.othersLiked found.restaurants
-      , othersLiked = found.othersLiked
-      , vibe = found.vibe
-      , craving = found.craving
-      , ceiling = found.ceiling
-      , radius = found.radius
-      , maxRadius = found.maxRadius
-      }
-  Active swiper screen, Widened found ->
-    let
-      grown = swiper
-        { upcoming = swiper.upcoming <> likedFirst found.othersLiked found.restaurants
-        , othersLiked = found.othersLiked <> swiper.othersLiked
-        , radius = found.radius
-        , maxRadius = found.maxRadius
-        , widening = false
-        }
-    in
-      case screen of
-        NoneLeft -> advance grown
-        _ -> Active grown screen /\ []
-  Active swiper (Swiping r), SearchFurther | swiper.radius < swiper.maxRadius && not swiper.widening ->
-    Active swiper { widening = true } (Swiping r) /\ [ Just <<< orFail Widened <$> getRestaurants swiper.user swiper.loc (Just swiper.radius) ]
-  Active swiper NoneLeft, SearchFurther | swiper.radius < swiper.maxRadius ->
-    Active swiper Fetching /\ [ Just <<< orFail Loaded <$> getRestaurants swiper.user swiper.loc (Just swiper.radius) ]
+  ClosePicker -> withPicker model (const Nothing) /\ []
+  PlaceQuery q -> withPicker model (map _ { query = q }) /\ []
+  FindPlaces -> case pickerOf model of
+    -- The backend says if it's too short or long, as it checks anyway
+    Just p | not (looking p.lookup) ->
+      withPicker model (map _ { lookup = Looking (shownResults p.lookup) })
+        /\ [ LookUpPlaces (trim p.query) ]
+    _ -> model /\ []
+  PlacesFound found ->
+    withPicker model (map _ { lookup = either LookupFailed Results found }) /\ []
+  ChoosePlace f -> case model of
+    InLobby lobby | not lobby.vibe.locked ->
+      InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Just (toPlace f) } }
+        /\ [ StorePlace lobby.session (Just (toPlace f)) ]
+    -- Nobody has a location yet, so the session isn't locked and this sticks
+    NeedLocation { session, user } -> Loading /\ [ StartAt session user (toPlace f) ]
+    _ -> model /\ []
+  ClearPlace -> case model of
+    InLobby lobby | not lobby.vibe.locked ->
+      InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Nothing } }
+        /\ [ StorePlace lobby.session Nothing ]
+    _ -> model /\ []
 
-  Active swiper (Swiping r), Like -> Active swiper { waiting = true } (Swiping r) /\
-    [ do
-        liftEffect $ flyOut Swipe.Right
-        decide swiper.user r.id true <#> Just <<< either (swipeFailed { id: r.id, liked: true }) \d -> Decided { id: r.id, liked: true, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
-    ]
-  Active swiper (Swiping r), Dislike -> Active swiper { waiting = true } (Swiping r) /\
-    [ do
-        liftEffect $ flyOut Swipe.Left
-        decide swiper.user r.id false <#> Just <<< either (swipeFailed { id: r.id, liked: false }) \d -> Decided { id: r.id, liked: false, matches: d.matches, othersLiked: d.othersLiked, people: d.people }
-    ]
-  -- Ignored if it's late and the card has already gone, so a doubled response can't skip one
-  Active swiper (Swiping r), Decided d | r.id == d.id ->
-    let
-      liked = if d.liked then cons r swiper.liked else swiper.liked
-      swipe = { restaurant: r, liked: d.liked, matched: d.liked && elem r.id d.matches }
-      { new, swiper: next } = newMatches d.matches swiper { upcoming = likedFirst d.othersLiked swiper.upcoming, othersLiked = d.othersLiked, liked = liked, people = d.people, history = remember swipe swiper.history, waiting = false }
-    in
-      -- Celebrate the first match, newest first; later ones get a toast so
-      -- swiping isn't interrupted. Any others are in the list of matches.
-      case head new of
-        Just m
-          | null swiper.matches -> Active next (Matched m) /\ [ liftEffect vibrate $> Nothing ]
-          | otherwise -> withToast m (advance next) /\ [ liftEffect vibrate $> Nothing, delay (Milliseconds 5000.0) $> Just (HideToast m.id) ]
-        Nothing -> advance next
-  -- Late, but who's here and how far along is still news
-  Active swiper screen, Decided d -> Active swiper { people = d.people, waiting = false } screen /\ []
-  -- The card has already flown off, so carry on with the next and keep trying
-  -- quietly. Only a vanished session is worth stopping for.
-  Active swiper screen, NotSent d ->
-    let
-      queued = swiper { unsent = snoc swiper.unsent d, waiting = false }
-      retry = guard (null swiper.unsent) [ retryLater ]
-    in
-      case screen of
-        Swiping r | r.id == d.id ->
-          let
-            next = queued { liked = if d.liked then cons r queued.liked else queued.liked, history = remember { restaurant: r, liked: d.liked, matched: false } queued.history }
-            shown /\ effects = advance next
-          in
-            shown /\ (effects <> retry)
-        _ -> Active queued screen /\ retry
-  Active swiper _, RetryUnsent -> case head swiper.unsent of
-    Nothing -> model /\ []
-    Just d -> model /\
-      [ decide swiper.user d.id d.liked >>= either (const retryLater) (const (pure (Just Resent))) ]
-  Active swiper screen, Resent ->
-    Active swiper { unsent = drop 1 swiper.unsent } screen /\ if length swiper.unsent > 1 then [ pure (Just RetryUnsent) ] else []
-  Active swiper (Swiping r), NextPhoto ->
-    Active swiper { photo = min (swiper.photo + 1) (max 0 (length r.photos - 1)) } (Swiping r) /\ []
-  Active swiper (Swiping r), ToggleDetails ->
-    Active swiper { detailsOpen = not swiper.detailsOpen } (Swiping r) /\ []
-  Active swiper (Swiping r), PreviousPhoto ->
-    Active swiper { photo = max 0 (swiper.photo - 1) } (Swiping r) /\ []
-  -- Escape closes whichever dialog is on top
-  Active _ (Matched _), KeyPressed "Escape" -> update model Continue
-  Active swiper _, KeyPressed "Escape" | swiper.showMatches -> update model ToggleMatches
-  Active swiper _, KeyPressed "Escape" | swiper.showSession -> update model ToggleSession
-  Active swiper (Swiping _), KeyPressed "Escape" | swiper.detailsOpen -> update model ToggleDetails
-  -- Taking back the newest swipe. Not optimistic: the card comes back once
-  -- the server has forgotten the decision.
-  Active swiper screen, Undo | canUndo swiper screen -> case head swiper.history of
-    Just swipe -> Active swiper { waiting = true } screen /\
-      [ undo swiper.user swipe.restaurant.id <#> Just <<< Undid swipe <<< either (const Nothing) Just ]
-    Nothing -> model /\ []
-  -- Taken back: the card in front goes back on the pile, and the swiped one
-  -- comes back from the side it left
-  Active swiper screen, Undid swipe (Just r) | r.undone ->
-    let
-      pile = case screen of
-        Swiping current -> cons current swiper.upcoming
-        _ -> swiper.upcoming
-    in
-      Active
-        swiper
-          { upcoming = pile
-          , history = drop 1 swiper.history
-          , liked = filter (\l -> l.id /= swipe.restaurant.id) swiper.liked
-          , othersLiked = r.othersLiked
-          , people = r.people
-          , waiting = false
-          , returned = Just swipe
-          , photo = 0
-          , detailsOpen = false
-          }
-        (Swiping swipe.restaurant)
-        /\ []
-  -- It made a match after all, since someone else liked it meanwhile: it
-  -- stays, and the match is news
-  Active swiper screen, Undid _ (Just r) ->
-    let
-      { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, people = r.people, othersLiked = r.othersLiked, waiting = false }
-    in
-      case head new of
-        Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ liftEffect vibrate $> Nothing, delay (Milliseconds 5000.0) $> Just (HideToast m.id) ]
-        Nothing -> Active next screen /\ []
-  Active swiper screen, Undid _ Nothing -> Active swiper { waiting = false } screen /\ []
-  Active swiper _, KeyPressed key | key == "Backspace" || key == "z", not (sheetOpen swiper) -> update model Undo
-  -- Arrow keys swipe, but not from behind an open sheet
-  Active swiper (Swiping _), KeyPressed "ArrowRight" | not (sheetOpen swiper) -> update model Like
-  Active swiper (Swiping _), KeyPressed "ArrowLeft" | not (sheetOpen swiper) -> update model Dislike
-
-  Active swiper (Matched _), Continue -> advance swiper
-
-  -- One loop for the whole session, started with it. Skipped while the page
-  -- is hidden, so a phone in a pocket shows as away; a failed heartbeat just
-  -- waits for the next.
-  Active swiper _, Heartbeat -> model /\
-    [ do
-        hidden <- liftEffect tabHidden
-        if hidden then delay (seconds swiper.heartbeatIn) $> Just Heartbeat
-        else Just <<< HeardBack <<< either (const Nothing) Just <$> heartbeat swiper.user
-    ]
-  -- Out of cards, new matches are celebrated here; while swiping, each
-  -- decision brings them instead
-  Active swiper screen, HeardBack heard ->
-    let
-      -- The backend says when to come back; after a failure, the last it said
-      withPeople = maybe swiper (\h -> swiper { people = h.people, heartbeatIn = h.next }) heard
-      { new, swiper: next } = case screen, heard of
-        NoneLeft, Just h -> newMatches h.matches withPeople
-        _, _ -> { new: [], swiper: withPeople }
-      again = delay (seconds next.heartbeatIn) $> Just Heartbeat
-    in
-      case head new of
-        Just m -> Active next (Matched m) /\ [ liftEffect vibrate $> Nothing, again ]
-        Nothing -> Active next screen /\ [ again ]
-
-  -- Slides away first, then goes; a newer toast is left alone
-  Active swiper screen, HideToast id | map (\t -> t.match.id) swiper.toast == Just id ->
-    Active swiper { toast = map _ { leaving = true } swiper.toast } screen /\ [ delay (Milliseconds 250.0) $> Just (ToastGone id) ]
-  Active swiper screen, ToastGone id | map (\t -> t.match.id) swiper.toast == Just id ->
-    Active swiper { toast = Nothing } screen /\ []
-  Active swiper screen, ToggleSession ->
-    Active swiper { showSession = not swiper.showSession } screen /\ []
-  Active swiper screen, DismissWarning ->
-    Active swiper { warningDismissed = true } screen /\ []
-
-  Active swiper screen, ToggleMatches ->
-    Active swiper { showMatches = not swiper.showMatches } screen /\ []
-
-  -- Anything else is a stale message, e.g. from a double click
+-- | Inviting more people, from the lobby or the session sheet
+inviting :: Model -> InviteMessage -> Updated
+inviting model = case _, model of
+  ShareInvite, InLobby { session } -> model /\ [ ShareLink session ]
+  ShareInvite, Active { session } _ -> model /\ [ ShareLink session ]
+  LinkCopied, InLobby lobby -> InLobby lobby { copied = true } /\ [ After copiedFor (Invite HideCopied) ]
+  LinkCopied, Active swiper screen -> Active swiper { copied = true } screen /\ [ After copiedFor (Invite HideCopied) ]
+  HideCopied, InLobby lobby -> InLobby lobby { copied = false } /\ []
+  HideCopied, Active swiper screen -> Active swiper { copied = false } screen /\ []
   _, _ -> model /\ []

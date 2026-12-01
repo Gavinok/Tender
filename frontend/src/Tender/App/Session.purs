@@ -1,0 +1,191 @@
+-- | A session once swiping has started: the deck, swipes and undo, matches,
+-- | who's here, and the sheets over the cards
+module Tender.App.Session
+  ( inSession
+  ) where
+
+import Prelude
+
+import Data.Array (cons, drop, elem, filter, head, length, null, snoc, uncons)
+import Data.Maybe (Maybe(..), maybe)
+import Data.Monoid (guard)
+import Data.Tuple.Nested ((/\))
+import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide)
+import Tender.Message (Message(..), SessionMessage(..))
+import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
+import Tender.Types (Restaurant)
+
+-- | Fly the card in front off to its side and send the decision on it
+swipeCard :: Swiper -> Restaurant -> Boolean -> Updated
+swipeCard swiper r liked =
+  let
+    decision = { id: r.id, liked }
+  in
+    Active swiper { outbox { waiting = true } } (Swiping r) /\ [ SendSwipe swiper.user decision ]
+
+-- | Show the next restaurant, or say there are none left
+advance :: Swiper -> Updated
+advance swiper = case uncons swiper.upcoming of
+  Nothing -> Active swiper { returned = Nothing } NoneLeft /\ []
+  Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, sheet = withoutDetails swiper.sheet, returned = Nothing } (Swiping head) /\ []
+
+-- | Mention a match over whatever screen follows
+withToast :: Restaurant -> Updated -> Model
+withToast m (shown /\ _) = case shown of
+  Active s screen -> Active s { toast = Just { match: m, leaving: false } } screen
+  other -> other
+
+-- | Swiping, or between cards. A case per message, so the compiler checks
+-- | each is handled; each says which screens it applies to.
+inSession :: Swiper -> Screen -> SessionMessage -> Updated
+inSession swiper screen = case _ of
+  Loaded found -> case screen of
+    Fetching ->
+      advance swiper
+        { upcoming = likedFirst found.othersLiked found.restaurants
+        , othersLiked = found.othersLiked
+        , wanted = { vibe: found.vibe, craving: found.craving, ceiling: found.ceiling }
+        , reach { radius = found.radius, maxRadius = found.maxRadius }
+        }
+    _ -> unchanged []
+  Widened found ->
+    let
+      grown = swiper
+        { upcoming = swiper.upcoming <> likedFirst found.othersLiked found.restaurants
+        , othersLiked = found.othersLiked <> swiper.othersLiked
+        , reach = { radius: found.radius, maxRadius: found.maxRadius, widening: false }
+        }
+    in
+      case screen of
+        NoneLeft -> advance grown
+        _ -> Active grown screen /\ []
+  SearchFurther -> case screen of
+    Swiping r | swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.widening ->
+      Active swiper { reach { widening = true } } (Swiping r) /\ [ Widen swiper.user swiper.loc swiper.reach.radius ]
+    NoneLeft | swiper.reach.radius < swiper.reach.maxRadius ->
+      Active swiper Fetching /\ [ SearchPast swiper.user swiper.loc swiper.reach.radius ]
+    _ -> unchanged []
+  Like -> case screen of
+    Swiping r -> swipeCard swiper r true
+    _ -> unchanged []
+  Dislike -> case screen of
+    Swiping r -> swipeCard swiper r false
+    _ -> unchanged []
+  Decided d answer -> case screen of
+    Swiping r | r.id == d.id ->
+      let
+        liked = if d.liked then cons r swiper.liked else swiper.liked
+        swipe = { restaurant: r, liked: d.liked, matched: d.liked && elem r.id answer.matches }
+        { new, swiper: next } = newMatches answer.matches swiper { upcoming = likedFirst answer.othersLiked swiper.upcoming, othersLiked = answer.othersLiked, liked = liked, presence { people = answer.people }, history = remember swipe swiper.history, outbox { waiting = false } }
+      in
+        -- Celebrate the first match, newest first; later ones get a toast so
+        -- swiping isn't interrupted. Any others are in the list of matches.
+        case head new of
+          Just m
+            | null swiper.matches -> Active next (Matched m) /\ [ Vibrate ]
+            | otherwise -> withToast m (advance next) /\ [ Vibrate, After toastFor (Session (HideToast m.id)) ]
+          Nothing -> advance next
+    -- Late, and the card has already gone, so a doubled response can't skip
+    -- one. Who's here and how far along is still news.
+    _ -> Active swiper { presence { people = answer.people }, outbox { waiting = false } } screen /\ []
+  -- The card has already flown off, so carry on with the next and keep trying
+  -- quietly. Only a vanished session is worth stopping for.
+  NotSent d ->
+    let
+      queued = swiper { outbox { unsent = snoc swiper.outbox.unsent d, waiting = false } }
+      retry = guard (null swiper.outbox.unsent) [ After retryEvery (Session RetryUnsent) ]
+    in
+      case screen of
+        Swiping r | r.id == d.id ->
+          let
+            next = queued { liked = if d.liked then cons r queued.liked else queued.liked, history = remember { restaurant: r, liked: d.liked, matched: false } queued.history }
+            shown /\ effects = advance next
+          in
+            shown /\ (effects <> retry)
+        _ -> Active queued screen /\ retry
+  RetryUnsent -> case head swiper.outbox.unsent of
+    Just d -> unchanged [ Resend swiper.user d ]
+    Nothing -> unchanged []
+  -- On to the next unsent swipe, if there is one
+  Resent -> inSession swiper { outbox { unsent = drop 1 swiper.outbox.unsent } } screen RetryUnsent
+  NextPhoto -> case screen of
+    Swiping r -> Active swiper { photo = min (swiper.photo + 1) (max 0 (length r.photos - 1)) } screen /\ []
+    _ -> unchanged []
+  PreviousPhoto -> case screen of
+    Swiping _ -> Active swiper { photo = max 0 (swiper.photo - 1) } screen /\ []
+    _ -> unchanged []
+  -- Taking back the newest swipe. Not optimistic: the card comes back once
+  -- the server has forgotten the decision.
+  Undo -> case head swiper.history of
+    Just swipe | canUndo swiper screen -> Active swiper { outbox { waiting = true } } screen /\ [ TakeBack swiper.user swipe ]
+    _ -> unchanged []
+  Undid swipe (Just r)
+    -- Taken back: the card in front goes back on the pile, and the swiped
+    -- one comes back from the side it left
+    | r.undone ->
+        let
+          pile = case screen of
+            Swiping current -> cons current swiper.upcoming
+            _ -> swiper.upcoming
+        in
+          Active
+            swiper
+              { upcoming = pile
+              , history = drop 1 swiper.history
+              , liked = filter (\l -> l.id /= swipe.restaurant.id) swiper.liked
+              , othersLiked = r.othersLiked
+              , presence { people = r.people }
+              , outbox { waiting = false }
+              , returned = Just swipe
+              , photo = 0
+              , sheet = withoutDetails swiper.sheet
+              }
+            (Swiping swipe.restaurant)
+            /\ []
+    -- It made a match after all, since someone else liked it meanwhile: it
+    -- stays, and the match is news
+    | otherwise ->
+        let
+          { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, presence { people = r.people }, othersLiked = r.othersLiked, outbox { waiting = false } }
+        in
+          case head new of
+            Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ Vibrate, After toastFor (Session (HideToast m.id)) ]
+            Nothing -> Active next screen /\ []
+  Undid _ Nothing -> Active swiper { outbox { waiting = false } } screen /\ []
+  Continue -> case screen of
+    Matched _ -> advance swiper
+    _ -> unchanged []
+  -- One loop for the whole session, started with it. Skipped while the page
+  -- is hidden, so a phone in a pocket shows as away; a failed heartbeat just
+  -- waits for the next.
+  Heartbeat -> unchanged [ SendHeartbeat swiper.user swiper.presence.heartbeatIn ]
+  -- Out of cards, new matches are celebrated here; while swiping, each
+  -- decision brings them instead
+  HeardBack heard ->
+    let
+      -- The backend says when to come back; after a failure, the last it said
+      withPeople = maybe swiper (\h -> swiper { presence { people = h.people, heartbeatIn = h.next } }) heard
+      { new, swiper: next } = case screen, heard of
+        NoneLeft, Just h -> newMatches h.matches withPeople
+        _, _ -> { new: [], swiper: withPeople }
+      again = After (seconds next.presence.heartbeatIn) (Session Heartbeat)
+    in
+      case head new of
+        Just m -> Active next (Matched m) /\ [ Vibrate, again ]
+        Nothing -> Active next screen /\ [ again ]
+  -- Slides away first, then goes; a newer toast is left alone
+  HideToast id
+    | showing id -> Active swiper { toast = map _ { leaving = true } swiper.toast } screen /\ [ After toastSlide (Session (ToastGone id)) ]
+    | otherwise -> unchanged []
+  ToastGone id
+    | showing id -> Active swiper { toast = Nothing } screen /\ []
+    | otherwise -> unchanged []
+  ToggleMatches -> Active swiper { sheet = toggle MatchesSheet swiper.sheet } screen /\ []
+  ToggleSession -> Active swiper { sheet = toggle SessionSheet swiper.sheet } screen /\ []
+  ToggleDetails -> case screen of
+    Swiping _ -> Active swiper { sheet = toggle DetailsSheet swiper.sheet } screen /\ []
+    _ -> unchanged []
+  DismissWarning -> Active swiper { warningDismissed = true } screen /\ []
+  where
+  unchanged effects = Active swiper screen /\ effects
+  showing id = map (\t -> t.match.id) swiper.toast == Just id
