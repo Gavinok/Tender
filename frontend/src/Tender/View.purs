@@ -89,7 +89,7 @@ inFront swiper screen = case screen of
     outOfRestaurants swiper.matches
       { startOver: NewSession
       , waiting: waitingOn swiper.presence.people
-      , ceiling: swiper.ceiling
+      , ceiling: swiper.wanted.ceiling
       , undo: undoIn swiper screen
       , further:
           if swiper.reach.radius < swiper.reach.maxRadius then
@@ -100,7 +100,7 @@ inFront swiper screen = case screen of
     HE.div [ HA.class' "flex max-h-[52rem] min-h-0 flex-1 flex-col gap-4" ]
       -- The card is keyed so each restaurant gets a fresh element. Flame
       -- needs keyed elements kept apart from unkeyed siblings.
-      [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.vibe, photo: swiper.photo, toggleDetails: Session ToggleDetails, returned: _.liked <$> swiper.returned } r ]
+      [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.wanted.vibe, photo: swiper.photo, toggleDetails: Session ToggleDetails, returned: _.liked <$> swiper.returned } r ]
       , actionBar { nope: Session Dislike, like: Session Like, undo: undoIn swiper screen, undoLabel: undoLabel swiper }
       -- Start loading the next photo so it's there when this card goes
       , HE.div [ HA.class' "hidden" ]
@@ -113,5 +113,5 @@ openSheet :: Swiper -> Screen -> Sheet -> Html Message
 openSheet swiper screen = case _, screen of
   MatchesSheet, _ -> matchesSheet swiper.matches (Session ToggleMatches)
   SessionSheet, _ -> sessionSheet swiper
-  DetailsSheet, Swiping r -> detailsSheet swiper.vibe (Session ToggleDetails) r
+  DetailsSheet, Swiping r -> detailsSheet swiper.wanted.vibe (Session ToggleDetails) r
   DetailsSheet, _ -> HE.text ""

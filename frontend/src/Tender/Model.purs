@@ -15,6 +15,7 @@ module Tender.Model
   , Reach
   , Outbox
   , Presence
+  , Wanted
   , Swipe
   , Toast
   , Decision
@@ -73,12 +74,7 @@ type Swiper =
   , warningDismissed :: Boolean
   -- | A match after the first, mentioned over the cards until the next swipe
   , toast :: Maybe Toast
-  -- | The session's vibe chips
-  , vibe :: Array Chip
-  -- | What the group typed it's craving
-  , craving :: Maybe String
-  -- | The most a meal can cost a person, in dollars
-  , ceiling :: Maybe Int
+  , wanted :: Wanted
   -- | The last few swipes, newest first, to take back
   , history :: Array Swipe
   , outbox :: Outbox
@@ -121,6 +117,11 @@ type Outbox = { unsent :: Array Decision, waiting :: Boolean }
 -- | Everyone in the session as of the last heartbeat, and the seconds until
 -- | the next, as the backend last said
 type Presence = { people :: Array Person, heartbeatIn :: Int }
+
+-- | What the group asked for in the lobby, as the first search used it: the
+-- | vibe chips, the craving typed, and the most a meal can cost a person in
+-- | dollars
+type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int }
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -327,9 +328,7 @@ newSwiper session user loc =
   , copied: false
   , toast: Nothing
   , warningDismissed: false
-  , vibe: []
-  , craving: Nothing
-  , ceiling: Nothing
+  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing }
   , history: []
   , outbox: { unsent: [], waiting: false }
   , returned: Nothing

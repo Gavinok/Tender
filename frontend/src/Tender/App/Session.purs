@@ -44,9 +44,7 @@ inSession swiper screen = case _ of
       advance swiper
         { upcoming = likedFirst found.othersLiked found.restaurants
         , othersLiked = found.othersLiked
-        , vibe = found.vibe
-        , craving = found.craving
-        , ceiling = found.ceiling
+        , wanted = { vibe: found.vibe, craving: found.craving, ceiling: found.ceiling }
         , reach { radius = found.radius, maxRadius = found.maxRadius }
         }
     _ -> unchanged []

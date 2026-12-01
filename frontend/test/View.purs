@@ -41,8 +41,8 @@ spec = do
       rendersNot (Active swiper (Swiping (restaurant "a") { address = Just "1 Main St" })) "1 Main St"
     it "shows two chips on the card, confirmed vibes first, and all of them in its details" do
       let card = (restaurant "a") { category = Just "Pub", moreCategories = [ "Bar", "Cafe" ], confirmed = [ "patio" ] }
-      renders (Active swiper { vibe = [ patio ] } (Swiping card)) "☀️ Patio</span><span class=\"rounded-lg bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur\">Pub</span></div>"
-      renders (Active swiper { vibe = [ patio ], sheet = Just DetailsSheet } (Swiping card)) ">Cafe<"
+      renders (Active swiper { wanted { vibe = [ patio ] } } (Swiping card)) "☀️ Patio</span><span class=\"rounded-lg bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur\">Pub</span></div>"
+      renders (Active swiper { wanted { vibe = [ patio ] }, sheet = Just DetailsSheet } (Swiping card)) ">Cafe<"
     it "shows the location warning with a way to dismiss it, until it's dismissed" do
       renders (Active swiper { loc = Nothing } (Swiping (restaurant "a"))) "aria-label=\"Dismiss\""
       html <- liftEffect $ render (view (Active swiper { loc = Nothing, warningDismissed = true } (Swiping (restaurant "a"))))
@@ -63,7 +63,7 @@ spec = do
       renders (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
       rendersNot (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "get your location"
     it "shows the craving with the vibe in the session sheet" do
-      renders (Active swiper { sheet = Just SessionSheet, vibe = [ patio ], craving = Just "ramen" } (Swiping (restaurant "a"))) ">“ramen”<"
+      renders (Active swiper { sheet = Just SessionSheet, wanted { vibe = [ patio ], craving = Just "ramen" } } (Swiping (restaurant "a"))) ">“ramen”<"
     it "offers the invite and a new session in the session sheet" do
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) ">Share invite<"
       renders (Active swiper { sheet = Just SessionSheet, copied = true } (Swiping (restaurant "a"))) ">Link copied!<"
@@ -134,8 +134,8 @@ spec = do
       renders (InLobby lobbyAt) ">Under $60 a person<"
       renders (InLobby lobbyAt { vibe { ceiling = Just 30 } }) "bg-brand-500 text-white\">Under $30"
     it "shows the price ceiling with the vibe while swiping, and why nothing's left" do
-      renders (Active swiper { sheet = Just SessionSheet, ceiling = Just 30 } (Swiping (restaurant "a"))) ">Under $30<"
-      renders (Active swiper { ceiling = Just 30 } NoneLeft) "Only places under $30 a person"
+      renders (Active swiper { sheet = Just SessionSheet, wanted { ceiling = Just 30 } } (Swiping (restaurant "a"))) ">Under $30<"
+      renders (Active swiper { wanted { ceiling = Just 30 } } NoneLeft) "Only places under $30 a person"
       rendersNot (Active swiper NoneLeft) "Only places under"
     it "shows the QR code full screen when tapped" do
       renders (InLobby lobbyAt { sheet = Just BigQR }) "Tap to close"
@@ -159,7 +159,7 @@ spec = do
     it "badges the chosen chips Google confirms, and only those" do
       let
         chips = [ { id: "patio", label: "Patio" }, { id: "veggie", label: "Veggie" } ]
-        shown = Active swiper { vibe = chips } (Swiping (restaurant "a"))
+        shown = Active swiper { wanted { vibe = chips } } (Swiping (restaurant "a"))
       renders shown "backdrop-blur\">Patio"
       rendersNot shown "backdrop-blur\">Veggie"
       rendersNot (Active swiper (Swiping (restaurant "a"))) "backdrop-blur\">Patio"

@@ -300,7 +300,7 @@ spec = do
 
     it "keeps the session's vibe for the swiping screen" do
       step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 }))
-        `shouldEqual` Tuple (Active swiper { vibe = [ patio ] } (Swiping (restaurant "a"))) []
+        `shouldEqual` Tuple (Active swiper { wanted { vibe = [ patio ] } } (Swiping (restaurant "a"))) []
 
     it "searches further from the out of restaurants screen" do
       step (Active swiper NoneLeft) (Session SearchFurther) `shouldEqual` Tuple (Active swiper Fetching) [ SearchPast (UserId "u") (Just here) 5000.0 ]

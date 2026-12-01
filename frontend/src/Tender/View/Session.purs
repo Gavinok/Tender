@@ -64,7 +64,7 @@ sessionSheet swiper =
   sheet { title: "Your session", close: Session ToggleSession }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
         [ presenceStrip swiper.presence.people
-        , vibeLine swiper.ceiling swiper.vibe swiper.craving
+        , vibeLine swiper.wanted.ceiling swiper.wanted.vibe swiper.wanted.craving
         , reach swiper
         , sheetSection "Invite"
             [ if swiper.copied then button Secondary (Just Check) "Link copied!" (Invite ShareInvite)
