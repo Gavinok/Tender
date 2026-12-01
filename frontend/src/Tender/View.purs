@@ -19,6 +19,7 @@ import Tender.View.Notice (broughtBack, notice)
 import Tender.View.PlacePicker (PickerMessages, placePicker)
 import Tender.View.Presence (sessionButton, waitingOn)
 import Tender.View.Session (searchFurther, sessionSheet)
+import Tender.View.VibeEditor (vibeEditor)
 import Tender.View.States (cardSkeleton, needLocation, outOfRestaurants, problem, setting)
 
 -- | Undo, when the newest swipe can be taken back now
@@ -115,3 +116,4 @@ openSheet swiper screen = case _, screen of
   SessionSheet, _ -> sessionSheet swiper
   DetailsSheet, Swiping r -> detailsSheet swiper.wanted.vibe (Session ToggleDetails) r
   DetailsSheet, _ -> HE.text ""
+  VibeEditor draft, _ -> vibeEditor draft

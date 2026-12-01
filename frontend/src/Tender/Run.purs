@@ -12,7 +12,7 @@ import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), maybe)
 import Effect.Aff (Aff, attempt, delay)
 import Effect.Class (liftEffect)
-import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, undo)
+import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, setWanted, undo)
 import Tender.Browser (Shared(..), confirmLeave, existingSession, geolocation, leaveField, reload, rememberSession, rememberUser, rememberedUser, shareLink, shareOrCopy, startNewSession, tabHidden, vibrate)
 import Tender.Effects (Effect(..), pollEvery, retryEvery, seconds)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
@@ -66,6 +66,8 @@ run = case _ of
     in
       Just <<< either (either noLocation (const failed) located) (Session <<< Loaded) <$> getRestaurants user loc Nothing
   Widen user loc from -> Just <<< either failed (Session <<< Widened) <$> getRestaurants user loc (Just from)
+  LoadVibe session -> getVibe session <#> either (const Nothing) (Just <<< Session <<< VibeLoaded)
+  StoreWanted session wanted -> setWanted session wanted <#> Just <<< Session <<< either (VibeRefused <<< errorText) VibeApplied
   SearchAgain user loc -> Just <<< either failed (Session <<< Reloaded) <$> getRestaurants user loc Nothing
   SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
   LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query

@@ -14,7 +14,7 @@ import Data.Either (Either)
 import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe)
 import Data.Show.Generic (genericShow)
-import Tender.Api (DecisionResponse, PresenceResponse, RestaurantsResponse, UndoResponse)
+import Tender.Api (DecisionResponse, PresenceResponse, RestaurantsResponse, UndoResponse, WantedResponse)
 import Tender.Browser (LocationProblem)
 import Tender.Model (Decision, Swipe)
 import Tender.Types (ErrorMessage, Found, Loc, RestaurantId, SessionId, Url, UserId)
@@ -130,6 +130,19 @@ data SessionMessage
   | ToggleMatches
   | ToggleSession
   | ToggleDetails
+  -- | Start changing the vibe, from the session sheet
+  | EditVibe
+  -- | The vibe as it is now, to change
+  | VibeLoaded Vibe
+  | EditChip String
+  | EditCraving String
+  | EditCeiling (Maybe Int)
+  -- | Change it for everyone
+  | ApplyVibe
+  | VibeApplied WantedResponse
+  | VibeRefused ErrorMessage
+  -- | Back to the session sheet without changing it
+  | CancelEdit
   | DismissWarning
 
 derive instance Eq Message

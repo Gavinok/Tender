@@ -10,11 +10,11 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
-import Test.Fixtures (bare, blankPicker, decided, friend, kelowna, kelownaPlace, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, yes)
+import Test.Fixtures (bare, blankPicker, decided, friend, kelowna, kelownaPlace, lobbyAt, matchedOn, me, nope, patio, veggie, restaurant, step, swiper, yes)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual, shouldSatisfy)
 
@@ -59,6 +59,16 @@ spec = do
     it "shows who's here in the header, even before anyone else joins" do
       renders (Active swiper (Swiping (restaurant "a"))) "aria-label=\"Session: 1 here\""
       renders (Active swiper { presence { people = [ me, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 } ] } } (Swiping (restaurant "a"))) ">F1<"
+    it "offers to change the vibe from the session sheet, and shows the editor" do
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Change the vibe"
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Anything goes"
+      let draft = { chips: [ "patio" ], craving: "tacos", ceiling: Just 20, choices: [ patio, veggie ], ceilings: [ 20, 30 ], status: Editing }
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"true\">☀️ Patio<"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"false\">🥦 Veggie<"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"true\">Under $20<"
+      renders (Active swiper { sheet = Just (VibeEditor draft { status = Saving }) } (Swiping (restaurant "a"))) "Changing…"
+      renders (Active swiper { sheet = Just (VibeEditor draft { status = Refused "Too many changes" }) } (Swiping (restaurant "a"))) "Too many changes"
+
     it "says when someone changed the vibe" do
       renders (Active swiper { vibeChanged = true, wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 } } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. New cards from here on."
       renders (Active swiper { vibeChanged = true } (Swiping (restaurant "a"))) "The vibe changed: anything goes."

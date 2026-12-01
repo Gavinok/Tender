@@ -4,6 +4,9 @@ module Tender.Model
   ( Model(..)
   , Screen(..)
   , Sheet(..)
+  , Draft
+  , DraftStatus(..)
+  , draftOf
   , Lobby
   , LobbySheet(..)
   , NoLocation
@@ -42,7 +45,7 @@ import Prelude
 
 import Data.Array (cons, elem, filter, head, null, take, uncons)
 import Data.Generic.Rep (class Generic)
-import Data.Maybe (Maybe(..), isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Show.Generic (genericShow)
 import Data.String (trim)
 import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, SessionId, Url, UserId)
@@ -95,11 +98,39 @@ data Sheet
   | SessionSheet
   -- | Everything about the card in front
   | DetailsSheet
+  -- | Changing the vibe for the whole group
+  | VibeEditor Draft
 
 derive instance Eq Sheet
 derive instance Generic Sheet _
 instance Show Sheet where
   show = genericShow
+
+-- | The vibe being changed while swiping, with the chips and prices on offer
+type Draft =
+  { chips :: Array String
+  , craving :: String
+  , ceiling :: Maybe Int
+  , choices :: Array Chip
+  , ceilings :: Array Int
+  , status :: DraftStatus
+  }
+
+data DraftStatus
+  = Editing
+  | Saving
+  -- | The change didn't go through, with why, e.g. too many changes lately
+  | Refused ErrorMessage
+
+derive instance Eq DraftStatus
+derive instance Generic DraftStatus _
+instance Show DraftStatus where
+  show = genericShow
+
+-- | A draft of the group's vibe as it is now
+draftOf :: Vibe -> Draft
+draftOf v =
+  { chips: v.chips, craving: fromMaybe "" v.craving, ceiling: v.ceiling, choices: v.choices, ceilings: v.ceilings, status: Editing }
 
 -- | Open the sheet, or close it if it's the one open
 toggle :: ∀ a. Eq a => a -> Maybe a -> Maybe a

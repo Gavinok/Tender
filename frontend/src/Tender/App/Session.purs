@@ -13,7 +13,7 @@ import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
 import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
+import Tender.Model (DraftStatus(..), Model(..), Screen(..), Sheet(..), Swiper, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
 import Tender.Types (Restaurant)
 
 -- | Fly the card in front off to its side and send the decision on it
@@ -215,6 +215,32 @@ inSession swiper screen = case _ of
     Swiping _ -> Active swiper { sheet = toggle DetailsSheet swiper.sheet } screen /\ []
     _ -> unchanged []
   DismissWarning -> Active swiper { warningDismissed = true } screen /\ []
+  -- Changing the vibe for everyone starts from the group's vibe as it is now
+  EditVibe -> unchanged [ LoadVibe swiper.session ]
+  -- Late, once the session sheet it was asked from is gone: nothing to edit over
+  VibeLoaded v
+    | swiper.sheet == Just SessionSheet -> Active swiper { sheet = Just (VibeEditor (draftOf v)) } screen /\ []
+    | otherwise -> unchanged []
+  EditChip id -> editing \d -> d { chips = if elem id d.chips then filter (_ /= id) d.chips else snoc d.chips id, status = Editing }
+  EditCraving typed -> editing _ { craving = typed, status = Editing }
+  EditCeiling most -> editing _ { ceiling = most, status = Editing }
+  ApplyVibe -> case swiper.sheet of
+    Just (VibeEditor d) | d.status /= Saving ->
+      Active swiper { sheet = Just (VibeEditor d { status = Saving }) } screen
+        /\ [ StoreWanted swiper.session { chips: d.chips, craving: d.craving, ceiling: d.ceiling } ]
+    _ -> unchanged []
+  -- Changed: back to the cards, searching with it as everyone else will.
+  -- Noting the new revision keeps the next heartbeat from searching again.
+  VibeApplied w ->
+    Active swiper { sheet = Nothing, wanted = { vibe: w.vibe, craving: w.craving, ceiling: w.ceiling, rev: w.rev } } screen
+      /\ [ SearchAgain swiper.user swiper.loc ]
+  VibeRefused why -> editing _ { status = Refused why }
+  CancelEdit -> case swiper.sheet of
+    Just (VibeEditor _) -> Active swiper { sheet = Just SessionSheet } screen /\ []
+    _ -> unchanged []
   where
   unchanged effects = Active swiper screen /\ effects
+  editing change = case swiper.sheet of
+    Just (VibeEditor d) -> Active swiper { sheet = Just (VibeEditor (change d)) } screen /\ []
+    _ -> unchanged []
   showing id = map (\t -> t.match.id) swiper.toast == Just id

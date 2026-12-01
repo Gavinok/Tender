@@ -110,6 +110,10 @@ const answers = [
     },
   ],
   [
+    "/api/wanted",
+    { vibe: chosen, craving: "spicy ramen", ceiling: 30, rev: 1 },
+  ],
+  [
     "/api/restaurants",
     {
       restaurants: Array.from({ length: RESTAURANTS }, (_, index) =>

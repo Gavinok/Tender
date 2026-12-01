@@ -41,13 +41,15 @@ reach swiper =
           else []
     )
 
--- | The session's price ceiling, vibe and craving, when it has any
-vibeLine :: ∀ a. Maybe Int -> Array Chip -> Maybe String -> Html a
-vibeLine Nothing [] Nothing = HE.text ""
+-- | The session's price ceiling, vibe and craving, and a way to change them
+vibeLine :: Maybe Int -> Array Chip -> Maybe String -> Html Message
 vibeLine ceiling vibe craving =
   sheetSection "Vibe"
-    [ HE.ul [ HA.class' "flex flex-wrap gap-2" ]
-        (foldMap (\d -> [ item ("Under $" <> show d) ]) ceiling <> map (item <<< _.label) vibe <> foldMap (pure <<< item <<< \c -> "“" <> c <> "”") craving)
+    [ case foldMap (\d -> [ item ("Under $" <> show d) ]) ceiling <> map (item <<< _.label) vibe <> foldMap (pure <<< item <<< \c -> "“" <> c <> "”") craving of
+        [] -> HE.p [ HA.class' "text-ink/70" ] [ HE.text "Anything goes" ]
+        items -> HE.ul [ HA.class' "flex flex-wrap gap-2" ] items
+    -- For the whole group, so everyone's search follows
+    , button Secondary Nothing "Change the vibe" (Session EditVibe)
     ]
   where
   item text = HE.li [ HA.class' "rounded-lg border-2 border-ink bg-white px-3 py-1 text-sm font-bold" ] [ HE.text text ]

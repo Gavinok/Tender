@@ -24,6 +24,7 @@ import Data.Maybe (Maybe)
 import Data.Show.Generic (genericShow)
 import Data.Tuple (Tuple)
 import Effect.Aff (Milliseconds(..))
+import Tender.Api (WantedRequest)
 import Tender.Browser (LocationProblem)
 import Tender.Message (Message)
 import Tender.Model (Decision, Model, Swipe)
@@ -65,6 +66,10 @@ data Effect
   | FirstSearch SessionId UserId (Either LocationProblem Loc)
   -- | Search the ring past this many metres while swiping: answers Widened
   | Widen UserId (Maybe Loc) Number
+  -- | Fetch the vibe to change it: answers VibeLoaded, or nothing if it failed
+  | LoadVibe SessionId
+  -- | Change the vibe for everyone: answers VibeApplied, or VibeRefused with why
+  | StoreWanted SessionId WantedRequest
   -- | Search again, as the vibe changed: answers Reloaded
   | SearchAgain UserId (Maybe Loc)
   -- | Search past this many metres once none are left: answers Loaded
