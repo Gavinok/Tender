@@ -10,6 +10,7 @@ module Tender.Api
   , setPlace
   , setCraving
   , setCeiling
+  , setWanted
   , findPlaces
   , joinSession
   -- * The JSON sent and received, shared with the contract tests
@@ -20,10 +21,12 @@ module Tender.Api
   , VibeRequest
   , PlaceRequest
   , CeilingRequest
+  , WantedRequest
   , RestaurantsResponse
   , DecisionResponse
   , UndoResponse
   , PresenceResponse
+  , WantedResponse
   , ErrorResponse
   ) where
 
@@ -64,6 +67,8 @@ type PlaceRequest = { place :: Maybe Place }
 type CravingRequest = { craving :: String }
 
 type CeilingRequest = { ceiling :: Maybe Int }
+-- | The whole vibe at once, while swiping. An empty craving means none.
+type WantedRequest = { chips :: Array String, craving :: String, ceiling :: Maybe Int }
 
 -- | Bodies the backend sends, beyond the shared types (Vibe, Found, ids).
 -- | The contract tests decode the backend's pinned examples as these.
@@ -75,6 +80,8 @@ type RestaurantsResponse =
   , ceiling :: Maybe Int
   , radius :: Number
   , maxRadius :: Number
+  -- | How many times the vibe has changed while swiping, as of this search
+  , rev :: Int
   }
 
 -- | `people`: everyone in the session, so progress shows on each swipe
@@ -83,8 +90,12 @@ type DecisionResponse = { matches :: Array RestaurantId, othersLiked :: Array Re
 -- | `undone` is false when the like made a match, which stays
 type UndoResponse = { undone :: Boolean, matches :: Array RestaurantId, othersLiked :: Array RestaurantId, people :: Array Person }
 
--- | `next`: seconds until the next heartbeat
-type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int }
+-- | `next`: seconds until the next heartbeat. `vibeRev`: how many times the
+-- | vibe has changed while swiping; newer than the search's means search again.
+type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int, vibeRev :: Int }
+
+-- | The vibe as changed while swiping, and its new revision
+type WantedResponse = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Int }
 
 type ErrorResponse = { error :: String }
 
@@ -151,6 +162,10 @@ setCeiling :: SessionId -> Maybe Int -> Aff (Either ApiError Vibe)
 setCeiling (SessionId s) ceiling = post ("ceiling/" <> s) ({ ceiling } :: CeilingRequest)
 
 -- | Places matching what the user typed, e.g. a neighbourhood or address
+-- | Change the whole vibe while swiping. Everyone's next search uses it.
+setWanted :: SessionId -> WantedRequest -> Aff (Either ApiError WantedResponse)
+setWanted (SessionId s) = post ("wanted/" <> s)
+
 findPlaces :: String -> Aff (Either ApiError (Array Found))
 findPlaces q = get ("places?q=" <> encodeQuery q)
 

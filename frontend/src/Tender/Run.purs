@@ -66,6 +66,7 @@ run = case _ of
     in
       Just <<< either (either noLocation (const failed) located) (Session <<< Loaded) <$> getRestaurants user loc Nothing
   Widen user loc from -> Just <<< either failed (Session <<< Widened) <$> getRestaurants user loc (Just from)
+  SearchAgain user loc -> Just <<< either failed (Session <<< Reloaded) <$> getRestaurants user loc Nothing
   SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
   LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query
   Locate session user -> Just <<< Started session user <$> geolocation

@@ -94,6 +94,10 @@ data SessionMessage
   = Loaded RestaurantsResponse
   -- | The restaurants in the new ring after searching further while swiping
   | Widened RestaurantsResponse
+  -- | The restaurants after someone changed the vibe while swiping
+  | Reloaded RestaurantsResponse
+  -- | Stop pointing out that the vibe changed
+  | VibeNewsSeen
   | SearchFurther
   | NextPhoto
   | PreviousPhoto

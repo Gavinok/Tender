@@ -83,6 +83,8 @@ type Swiper =
   , copied :: Boolean
   -- | Whether they closed the warning that their location wasn't found
   , warningDismissed :: Boolean
+  -- | Show that someone just changed the vibe, and new cards follow
+  , vibeChanged :: Boolean
   }
 
 -- | The sheets that slide up over the cards, one at a time
@@ -121,10 +123,10 @@ type Outbox = { unsent :: Array Decision, waiting :: Boolean }
 -- | the next, as the backend last said
 type Presence = { people :: Array Person, heartbeatIn :: Int }
 
--- | What the group asked for in the lobby, as the first search used it: the
--- | vibe chips, the craving typed, and the most a meal can cost a person in
--- | dollars
-type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int }
+-- | What the group asked for, as the last search used it: the vibe chips,
+-- | the craving typed, and the most a meal can cost a person in dollars.
+-- | `rev` counts changes made while swiping; a newer one means search again.
+type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Int }
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -320,7 +322,7 @@ newSwiper session user loc =
   { session
   , user
   , loc
-  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing }
+  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing, rev: 0 }
   , reach: { radius: 0.0, maxRadius: 0.0, widening: false }
   , upcoming: []
   , photo: 0
@@ -335,4 +337,5 @@ newSwiper session user loc =
   , toast: Nothing
   , copied: false
   , warningDismissed: false
+  , vibeChanged: false
   }

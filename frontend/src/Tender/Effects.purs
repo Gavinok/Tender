@@ -12,6 +12,7 @@ module Tender.Effects
   , toastFor
   , toastSlide
   , firstHeartbeat
+  , vibeNewsFor
   ) where
 
 import Prelude
@@ -64,6 +65,8 @@ data Effect
   | FirstSearch SessionId UserId (Either LocationProblem Loc)
   -- | Search the ring past this many metres while swiping: answers Widened
   | Widen UserId (Maybe Loc) Number
+  -- | Search again, as the vibe changed: answers Reloaded
+  | SearchAgain UserId (Maybe Loc)
   -- | Search past this many metres once none are left: answers Loaded
   | SearchPast UserId (Maybe Loc) Number
   -- | Look up places by name: answers PlacesFound
@@ -112,6 +115,10 @@ toastFor = Milliseconds 5000.0
 -- | As long as the toast's slide-out animation
 toastSlide :: Milliseconds
 toastSlide = Milliseconds 250.0
+
+-- | How long the news that the vibe changed stays up
+vibeNewsFor :: Milliseconds
+vibeNewsFor = Milliseconds 5000.0
 
 -- | Soon after the first search, so the server knows what the user was shown
 firstHeartbeat :: Milliseconds

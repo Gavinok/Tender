@@ -7,10 +7,11 @@ module Tender.App.Session
 import Prelude
 
 import Data.Array (cons, drop, elem, filter, head, length, null, snoc, uncons)
+import Data.Foldable (foldMap)
 import Data.Maybe (Maybe(..), maybe)
 import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
-import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide)
+import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
 import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
 import Tender.Types (Restaurant)
@@ -44,7 +45,7 @@ inSession swiper screen = case _ of
       advance swiper
         { upcoming = likedFirst found.othersLiked found.restaurants
         , othersLiked = found.othersLiked
-        , wanted = { vibe: found.vibe, craving: found.craving, ceiling: found.ceiling }
+        , wanted = { vibe: found.vibe, craving: found.craving, ceiling: found.ceiling, rev: found.rev }
         , reach { radius = found.radius, maxRadius = found.maxRadius }
         }
     _ -> unchanged []
@@ -59,6 +60,27 @@ inSession swiper screen = case _ of
       case screen of
         NoneLeft -> advance grown
         _ -> Active grown screen /\ []
+  -- Someone changed the vibe. The card in front stays until it's swiped;
+  -- the rest are from the new search, which leaves out ones already decided.
+  Reloaded found ->
+    let
+      fresh = likedFirst found.othersLiked found.restaurants
+      next = swiper
+        { upcoming = case screen of
+            Swiping r -> filter (\x -> x.id /= r.id) fresh
+            _ -> fresh
+        , othersLiked = found.othersLiked
+        , wanted = { vibe: found.vibe, craving: found.craving, ceiling: found.ceiling, rev: found.rev }
+        , reach { radius = found.radius, maxRadius = found.maxRadius }
+        , vibeChanged = true
+        }
+      news = [ After vibeNewsFor (Session VibeNewsSeen) ]
+    in
+      case screen of
+        Swiping _ -> Active next screen /\ news
+        Matched _ -> Active next screen /\ news
+        _ -> map (_ <> news) (advance next)
+  VibeNewsSeen -> Active swiper { vibeChanged = false } screen /\ []
   SearchFurther -> case screen of
     Swiping r | swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.widening ->
       Active swiper { reach { widening = true } } (Swiping r) /\ [ Widen swiper.user swiper.loc swiper.reach.radius ]
@@ -169,10 +191,17 @@ inSession swiper screen = case _ of
         NoneLeft, Just h -> newMatches h.matches withPeople
         _, _ -> { new: [], swiper: withPeople }
       again = After (seconds next.presence.heartbeatIn) (Session Heartbeat)
+      -- Someone changed the vibe: note the change now, so the next
+      -- heartbeat doesn't search again too, and search with it
+      changed = case heard of
+        Just h | h.vibeRev > swiper.wanted.rev -> Just h.vibeRev
+        _ -> Nothing
+      latest = maybe next (next { wanted { rev = _ } }) changed
+      searchAgain = foldMap (const [ SearchAgain swiper.user swiper.loc ]) changed
     in
       case head new of
-        Just m -> Active next (Matched m) /\ [ Vibrate, again ]
-        Nothing -> Active next screen /\ [ again ]
+        Just m -> Active latest (Matched m) /\ ([ Vibrate, again ] <> searchAgain)
+        Nothing -> Active latest screen /\ ([ again ] <> searchAgain)
   -- Slides away first, then goes; a newer toast is left alone
   HideToast id
     | showing id -> Active swiper { toast = map _ { leaving = true } swiper.toast } screen /\ [ After toastSlide (Session (ToastGone id)) ]

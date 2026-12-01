@@ -100,6 +100,7 @@ const answers = [
     {
       matches: [],
       next: AN_HOUR,
+      vibeRev: 0,
       people: [
         { you: true, status: "swiping", swiped: 3, left: 17 },
         { you: false, status: "swiping", swiped: 8, left: 12 },
@@ -120,6 +121,7 @@ const answers = [
       ceiling: 30,
       radius: 5000,
       maxRadius: 50_000,
+      rev: 0,
     },
   ],
 ];

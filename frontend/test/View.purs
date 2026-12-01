@@ -59,6 +59,10 @@ spec = do
     it "shows who's here in the header, even before anyone else joins" do
       renders (Active swiper (Swiping (restaurant "a"))) "aria-label=\"Session: 1 here\""
       renders (Active swiper { presence { people = [ me, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 } ] } } (Swiping (restaurant "a"))) ">F1<"
+    it "says when someone changed the vibe" do
+      renders (Active swiper { vibeChanged = true, wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 } } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. New cards from here on."
+      renders (Active swiper { vibeChanged = true } (Swiping (restaurant "a"))) "The vibe changed: anything goes."
+
     it "shows one notice at a time, unsent swipes before the location warning" do
       renders (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
       rendersNot (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "get your location"

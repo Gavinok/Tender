@@ -9,7 +9,7 @@ import Data.String (Pattern(..), contains)
 import Data.Tuple (Tuple(..), fst, snd)
 import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
-import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor)
+import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor, vibeNewsFor)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
 import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
@@ -25,15 +25,15 @@ spec = do
         `shouldEqual` Tuple (Active swiper { reach { radius = 0.0, maxRadius = 0.0 } } Fetching) [ FirstSearch (SessionId "s") (UserId "u") (Right here), After firstHeartbeat (Session Heartbeat) ]
 
     it "shows the first restaurant and keeps the rest" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: 0 }))
         `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) []
 
     it "starts with what others already liked" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b", restaurant "c" ], othersLiked: [ RestaurantId "c" ], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b", restaurant "c" ], othersLiked: [ RestaurantId "c" ], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: 0 }))
         `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "a", restaurant "b" ], othersLiked = [ RestaurantId "c" ] } (Swiping (restaurant "c"))) []
 
     it "says there are none when the search finds nothing" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 })) `shouldEqual` Tuple (Active swiper NoneLeft) []
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: 0 })) `shouldEqual` Tuple (Active swiper NoneLeft) []
 
     it "moves to the next restaurant without asking the server" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
@@ -58,6 +58,25 @@ spec = do
     it "keeps swiping when a swipe can't be sent, and sends it again later" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (NotSent { id: RestaurantId "a", liked: true }))
         `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: true } ] }, history = [ yes "a" ] } (Swiping (restaurant "b"))) [ After retryEvery (Session RetryUnsent) ]
+
+    it "searches again once, when a heartbeat says the vibe changed" do
+      let heard rev = Session (HeardBack (Just { people: [], matches: [], next: 10, vibeRev: rev }))
+      step (Active swiper (Swiping (restaurant "a"))) (heard 1)
+        `shouldEqual` Tuple (Active swiper { wanted { rev = 1 } } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat), SearchAgain (UserId "u") (Just here) ]
+      step (Active swiper { wanted { rev = 1 } } (Swiping (restaurant "a"))) (heard 1)
+        `shouldEqual` Tuple (Active swiper { wanted { rev = 1 } } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat) ]
+
+    it "keeps the card in front and replaces the rest when the vibe changed" do
+      let
+        found = { restaurants: [ restaurant "a", restaurant "x", restaurant "y" ], othersLiked: [], vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: 1 }
+        changed = swiper { upcoming = [ restaurant "x", restaurant "y" ], wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 }, vibeChanged = true }
+      step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Reloaded found))
+        `shouldEqual` Tuple (Active changed (Swiping (restaurant "a"))) [ After vibeNewsFor (Session VibeNewsSeen) ]
+      -- Out of cards, the new ones start at once
+      fst (step (Active swiper NoneLeft) (Session (Reloaded found { restaurants = [ restaurant "x" ] })))
+        `shouldEqual` Active changed { upcoming = [] } (Swiping (restaurant "x"))
+      step (Active changed (Swiping (restaurant "a"))) (Session VibeNewsSeen)
+        `shouldEqual` Tuple (Active changed { vibeChanged = false } (Swiping (restaurant "a"))) []
 
     it "remembers a like that isn't a match yet" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (likedWithMatches "a" [])
@@ -299,7 +318,7 @@ spec = do
       step (Active swiper Fetching) (Lobby PollVibe) `shouldEqual` Tuple (Active swiper Fetching) []
 
     it "keeps the session's vibe for the swiping screen" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: 0 }))
         `shouldEqual` Tuple (Active swiper { wanted { vibe = [ patio ] } } (Swiping (restaurant "a"))) []
 
     it "searches further from the out of restaurants screen" do
@@ -310,14 +329,14 @@ spec = do
         `shouldEqual` Tuple (Active swiper { reach { widening = true } } (Swiping (restaurant "a"))) [ Widen (UserId "u") (Just here) 5000.0 ]
 
     it "adds the new ring after the cards still to come" do
-      step (Active swiper { reach { widening = true }, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0 }))
+      step (Active swiper { reach { widening = true }, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: 0 }))
         `shouldEqual` Tuple (Active swiper { reach { radius = 10000.0 }, upcoming = [ restaurant "b", restaurant "z" ] } (Swiping (restaurant "a"))) []
 
     it "doesn't search further than the furthest Google goes" do
       step (Active swiper { reach { radius = 50000.0 } } NoneLeft) (Session SearchFurther) `shouldEqual` Tuple (Active swiper { reach { radius = 50000.0 } } NoneLeft) []
 
     it "keeps the wider radius it was given" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: 0 }))
         `shouldEqual` Tuple (Active swiper { reach { radius = 10000.0 } } (Swiping (restaurant "z"))) []
 
     it "opens and closes the list of matches" do
@@ -327,11 +346,11 @@ spec = do
     it "sends a heartbeat from any screen, and keeps the people it hears back" do
       step (Active swiper (Swiping (restaurant "a"))) (Session Heartbeat) `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) [ SendHeartbeat (UserId "u") 10 ]
       step (Active swiper NoneLeft) (Session Heartbeat) `shouldEqual` Tuple (Active swiper NoneLeft) [ SendHeartbeat (UserId "u") 10 ]
-      step (Active swiper (Swiping (restaurant "a"))) (Session (HeardBack (Just { people: [ friend ], matches: [], next: 10 })))
+      step (Active swiper (Swiping (restaurant "a"))) (Session (HeardBack (Just { people: [ friend ], matches: [], next: 10, vibeRev: 0 })))
         `shouldEqual` Tuple (Active swiper { presence { people = [ friend ] } } (Swiping (restaurant "a"))) [ After (seconds 10) (Session Heartbeat) ]
 
     it "waits as long as the backend says before the next heartbeat" do
-      step (Active swiper NoneLeft) (Session (HeardBack (Just { people: [], matches: [], next: 5 })))
+      step (Active swiper NoneLeft) (Session (HeardBack (Just { people: [], matches: [], next: 5, vibeRev: 0 })))
         `shouldEqual` Tuple (Active swiper { presence { heartbeatIn = 5 } } NoneLeft) [ After (seconds 5) (Session Heartbeat) ]
 
     it "keeps the last interval when a heartbeat fails" do
@@ -343,11 +362,11 @@ spec = do
         `shouldEqual` Tuple (Active swiper { presence { people = [ friend ] } } NoneLeft) [ After (seconds 10) (Session Heartbeat) ]
 
     it "celebrates a match heard about while out of cards" do
-      step (Active swiper { liked = [ restaurant "a" ] } NoneLeft) (Session (HeardBack (Just { people: [], matches: [ RestaurantId "a" ], next: 10 })))
+      step (Active swiper { liked = [ restaurant "a" ] } NoneLeft) (Session (HeardBack (Just { people: [], matches: [ RestaurantId "a" ], next: 10, vibeRev: 0 })))
         `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ], matches = [ restaurant "a" ] } (Matched (restaurant "a"))) [ Vibrate, After (seconds 10) (Session Heartbeat) ]
 
     it "leaves matches heard about while swiping to the next decision" do
-      step (Active swiper { liked = [ restaurant "a" ] } (Swiping (restaurant "b"))) (Session (HeardBack (Just { people: [], matches: [ RestaurantId "a" ], next: 10 })))
+      step (Active swiper { liked = [ restaurant "a" ] } (Swiping (restaurant "b"))) (Session (HeardBack (Just { people: [], matches: [ RestaurantId "a" ], next: 10, vibeRev: 0 })))
         `shouldEqual` Tuple (Active swiper { liked = [ restaurant "a" ] } (Swiping (restaurant "b"))) [ After (seconds 10) (Session Heartbeat) ]
 
     it "shows when there are no restaurants left" do
