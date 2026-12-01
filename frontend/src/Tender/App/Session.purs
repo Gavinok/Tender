@@ -47,8 +47,7 @@ inSession swiper screen = case _ of
         , vibe = found.vibe
         , craving = found.craving
         , ceiling = found.ceiling
-        , radius = found.radius
-        , maxRadius = found.maxRadius
+        , reach { radius = found.radius, maxRadius = found.maxRadius }
         }
     _ -> unchanged []
   Widened found ->
@@ -56,19 +55,17 @@ inSession swiper screen = case _ of
       grown = swiper
         { upcoming = swiper.upcoming <> likedFirst found.othersLiked found.restaurants
         , othersLiked = found.othersLiked <> swiper.othersLiked
-        , radius = found.radius
-        , maxRadius = found.maxRadius
-        , widening = false
+        , reach = { radius: found.radius, maxRadius: found.maxRadius, widening: false }
         }
     in
       case screen of
         NoneLeft -> advance grown
         _ -> Active grown screen /\ []
   SearchFurther -> case screen of
-    Swiping r | swiper.radius < swiper.maxRadius && not swiper.widening ->
-      Active swiper { widening = true } (Swiping r) /\ [ Widen swiper.user swiper.loc swiper.radius ]
-    NoneLeft | swiper.radius < swiper.maxRadius ->
-      Active swiper Fetching /\ [ SearchPast swiper.user swiper.loc swiper.radius ]
+    Swiping r | swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.widening ->
+      Active swiper { reach { widening = true } } (Swiping r) /\ [ Widen swiper.user swiper.loc swiper.reach.radius ]
+    NoneLeft | swiper.reach.radius < swiper.reach.maxRadius ->
+      Active swiper Fetching /\ [ SearchPast swiper.user swiper.loc swiper.reach.radius ]
     _ -> unchanged []
   Like -> case screen of
     Swiping r -> swipeCard swiper r true

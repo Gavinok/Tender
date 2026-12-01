@@ -22,7 +22,7 @@ spec = do
   describe "update" do
     it "fetches the restaurants once started" do
       step (InLobby lobbyAt) (Started (SessionId "s") (UserId "u") (Right here))
-        `shouldEqual` Tuple (Active swiper { radius = 0.0, maxRadius = 0.0 } Fetching) [ FirstSearch (SessionId "s") (UserId "u") (Right here), After firstHeartbeat (Session Heartbeat) ]
+        `shouldEqual` Tuple (Active swiper { reach { radius = 0.0, maxRadius = 0.0 } } Fetching) [ FirstSearch (SessionId "s") (UserId "u") (Right here), After firstHeartbeat (Session Heartbeat) ]
 
     it "shows the first restaurant and keeps the rest" do
       step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0 }))
@@ -131,7 +131,7 @@ spec = do
 
     it "searches from the session's location when the user's couldn't be found" do
       step Loading (Started (SessionId "s") (UserId "u") (Left NotAllowed))
-        `shouldEqual` Tuple (Active swiper { loc = Nothing, radius = 0.0, maxRadius = 0.0 } Fetching) [ FirstSearch (SessionId "s") (UserId "u") (Left NotAllowed), After firstHeartbeat (Session Heartbeat) ]
+        `shouldEqual` Tuple (Active swiper { loc = Nothing, reach { radius = 0.0, maxRadius = 0.0 } } Fetching) [ FirstSearch (SessionId "s") (UserId "u") (Left NotAllowed), After firstHeartbeat (Session Heartbeat) ]
 
     it "asks for the location again, as the same user, when there's none to search from" do
       step (Active swiper Fetching) (LocationFailed (SessionId "s") (UserId "u") Blocked "Nobody else has one.")
@@ -307,18 +307,18 @@ spec = do
 
     it "searches further without leaving the card being swiped" do
       step (Active swiper (Swiping (restaurant "a"))) (Session SearchFurther)
-        `shouldEqual` Tuple (Active swiper { widening = true } (Swiping (restaurant "a"))) [ Widen (UserId "u") (Just here) 5000.0 ]
+        `shouldEqual` Tuple (Active swiper { reach { widening = true } } (Swiping (restaurant "a"))) [ Widen (UserId "u") (Just here) 5000.0 ]
 
     it "adds the new ring after the cards still to come" do
-      step (Active swiper { widening = true, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0 }))
-        `shouldEqual` Tuple (Active swiper { radius = 10000.0, upcoming = [ restaurant "b", restaurant "z" ] } (Swiping (restaurant "a"))) []
+      step (Active swiper { reach { widening = true }, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0 }))
+        `shouldEqual` Tuple (Active swiper { reach { radius = 10000.0 }, upcoming = [ restaurant "b", restaurant "z" ] } (Swiping (restaurant "a"))) []
 
     it "doesn't search further than the furthest Google goes" do
-      step (Active swiper { radius = 50000.0 } NoneLeft) (Session SearchFurther) `shouldEqual` Tuple (Active swiper { radius = 50000.0 } NoneLeft) []
+      step (Active swiper { reach { radius = 50000.0 } } NoneLeft) (Session SearchFurther) `shouldEqual` Tuple (Active swiper { reach { radius = 50000.0 } } NoneLeft) []
 
     it "keeps the wider radius it was given" do
       step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0 }))
-        `shouldEqual` Tuple (Active swiper { radius = 10000.0 } (Swiping (restaurant "z"))) []
+        `shouldEqual` Tuple (Active swiper { reach { radius = 10000.0 } } (Swiping (restaurant "z"))) []
 
     it "opens and closes the list of matches" do
       step (Active swiper (Swiping (restaurant "a"))) (Session ToggleMatches)

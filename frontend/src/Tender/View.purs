@@ -92,7 +92,7 @@ inFront swiper screen = case screen of
       , ceiling: swiper.ceiling
       , undo: undoIn swiper screen
       , further:
-          if swiper.radius < swiper.maxRadius then
+          if swiper.reach.radius < swiper.reach.maxRadius then
             Just { label: searchFurther swiper, search: Session SearchFurther }
           else Nothing
       }

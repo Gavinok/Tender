@@ -28,15 +28,15 @@ km m = show (round (m / 1000.0)) <> " km"
 -- | The button that doubles how far the search reaches, e.g. "Search
 -- | further (up to 10 km)"
 searchFurther :: Swiper -> String
-searchFurther swiper = "Search further (up to " <> km (min swiper.maxRadius (swiper.radius * 2.0)) <> ")"
+searchFurther swiper = "Search further (up to " <> km (min swiper.reach.maxRadius (swiper.reach.radius * 2.0)) <> ")"
 
 -- | How far the search reached, with a way to widen it while there are still cards
 reach :: Swiper -> Html Message
 reach swiper =
   sheetSection "How far"
-    ( [ HE.p_ [ HE.text ("Within " <> km swiper.radius) ] ]
+    ( [ HE.p_ [ HE.text ("Within " <> km swiper.reach.radius) ] ]
         <>
-          if swiper.radius < swiper.maxRadius && not swiper.widening then
+          if swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.widening then
             [ button Secondary Nothing (searchFurther swiper) (Session SearchFurther) ]
           else []
     )

@@ -66,7 +66,7 @@ bare :: String -> Restaurant
 bare id = (restaurant id) { url = Nothing, rating = Nothing, photos = [], summary = Nothing, reviews = [], confirmed = [] }
 
 swiper :: Swiper
-swiper = (newSwiper (SessionId "s") (UserId "u") (Just here)) { radius = 5000.0, maxRadius = 50000.0 }
+swiper = (newSwiper (SessionId "s") (UserId "u") (Just here)) { reach { radius = 5000.0, maxRadius = 50000.0 } }
 
 here :: { latitude :: Number, longitude :: Number }
 here = { latitude: 1.0, longitude: 2.0 }

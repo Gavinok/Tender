@@ -12,6 +12,7 @@ module Tender.Model
   , looking
   , shownResults
   , Swiper
+  , Reach
   , Swipe
   , Toast
   , Decision
@@ -51,11 +52,7 @@ type Swiper =
   -- | Nothing when the browser couldn't find the user, who then gets the
   -- | session's location
   , loc :: Maybe Loc
-  -- | How far the session searches, in metres, and how far it can go
-  , radius :: Number
-  , maxRadius :: Number
-  -- | Whether a wider search is already on its way
-  , widening :: Boolean
+  , reach :: Reach
   -- | Restaurants still to show, fetched once when swiping starts
   , upcoming :: Array Restaurant
   -- | Which of the current card's photos is showing
@@ -115,6 +112,10 @@ toggle sheet open = if open == Just sheet then Nothing else Just sheet
 -- | The details belong to the card in front, so they close when it changes
 withoutDetails :: Maybe Sheet -> Maybe Sheet
 withoutDetails open = if open == Just DetailsSheet then Nothing else open
+
+-- | How far the session searches, in metres, how far it can go, and whether
+-- | a wider search is already on its way
+type Reach = { radius :: Number, maxRadius :: Number, widening :: Boolean }
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -310,9 +311,7 @@ newSwiper session user loc =
   { session
   , user
   , loc
-  , radius: 0.0
-  , maxRadius: 0.0
-  , widening: false
+  , reach: { radius: 0.0, maxRadius: 0.0, widening: false }
   , upcoming: []
   , photo: 0
   , othersLiked: []

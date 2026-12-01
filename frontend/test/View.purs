@@ -192,7 +192,7 @@ spec = do
       renders (ServerError "Could not reach the server") "Try again"
     it "offers to search further, saying how far" do
       renders (Active swiper NoneLeft) "Search further (up to 10 km)"
-      renders (Active swiper { radius = 40000.0 } NoneLeft) "Search further (up to 50 km)"
+      renders (Active swiper { reach { radius = 40000.0 } } NoneLeft) "Search further (up to 50 km)"
     it "says when there is nothing left" do
       renders (Active swiper NoneLeft) "everything nearby"
       renders (NeedLocation { session: SessionId "s", user: UserId "u", message: "Location is blocked for this site.", picker: Nothing }) "We need your location"
