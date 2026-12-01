@@ -13,7 +13,7 @@ import Data.Maybe (Maybe(..))
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.Message (Message(..))
+import Tender.Message (InviteMessage(..), Message(..), SessionMessage(..))
 import Tender.Model (Swiper)
 import Tender.Vibe (Chip)
 import Tender.View.Button (Variant(..), button)
@@ -37,7 +37,7 @@ reach swiper =
     ( [ HE.p_ [ HE.text ("Within " <> km swiper.radius) ] ]
         <>
           if swiper.radius < swiper.maxRadius && not swiper.widening then
-            [ button Secondary Nothing (searchFurther swiper) SearchFurther ]
+            [ button Secondary Nothing (searchFurther swiper) (Session SearchFurther) ]
           else []
     )
 
@@ -61,14 +61,14 @@ sheetSection title body =
 -- | people or leave for a new session
 sessionSheet :: Swiper -> Html Message
 sessionSheet swiper =
-  sheet { title: "Your session", close: ToggleSession }
+  sheet { title: "Your session", close: Session ToggleSession }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
         [ presenceStrip swiper.people
         , vibeLine swiper.ceiling swiper.vibe swiper.craving
         , reach swiper
         , sheetSection "Invite"
-            [ if swiper.copied then button Secondary (Just Check) "Link copied!" ShareInvite
-              else button Secondary (Just Share) "Share invite" ShareInvite
+            [ if swiper.copied then button Secondary (Just Check) "Link copied!" (Invite ShareInvite)
+              else button Secondary (Just Share) "Share invite" (Invite ShareInvite)
             ]
         , HE.div [ HA.class' "border-t-2 border-ink/10 pt-4" ]
             [ button Secondary (Just Plus) "Start a new session" NewSession ]

@@ -13,7 +13,7 @@ import Data.Maybe (isNothing)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.Message (Message(..))
+import Tender.Message (Message(..), SessionMessage(..))
 import Tender.Model (Swiper)
 import Tender.View.Icon (Icon(..), icon)
 
@@ -28,7 +28,7 @@ broughtBack swiper =
 notice :: Swiper -> Html Message
 notice swiper
   | not (null swiper.unsent) = offlineNotice
-  | isNothing swiper.loc && not swiper.warningDismissed = locationWarning DismissWarning
+  | isNothing swiper.loc && not swiper.warningDismissed = locationWarning (Session DismissWarning)
   | otherwise = HE.text ""
 
 -- | Why the places might be far away, when the browser couldn't find the user

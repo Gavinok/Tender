@@ -15,7 +15,7 @@ import Effect.Class (liftEffect)
 import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, undo)
 import Tender.Browser (Shared(..), confirmLeave, existingSession, geolocation, leaveField, reload, rememberSession, rememberUser, rememberedUser, shareLink, shareOrCopy, startNewSession, tabHidden, vibrate)
 import Tender.Effects (Effect(..), pollEvery, retryEvery, seconds)
-import Tender.Message (Message(..))
+import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
 import Tender.Model (Decision, locOf)
 import Tender.Swipe (flyOut)
 import Tender.Swipe as Swipe
@@ -39,8 +39,8 @@ run = case _ of
         rememberSession s
         JoinSession s <$> shareLink s
   CheckVibe session -> getVibe session >>= case _ of
-    Right v -> pure $ Just (VibePolled v)
-    Left _ -> run (After pollEvery PollVibe)
+    Right v -> pure $ Just (Lobby (VibePolled v))
+    Left _ -> run (After pollEvery (Lobby PollVibe))
   StoreChips session chips -> setVibe session chips <#> savedVibe
   StoreCeiling session most -> setCeiling session most <#> savedVibe
   StoreCraving session typed -> setCraving session typed <#> savedVibe
@@ -48,7 +48,7 @@ run = case _ of
   LeaveVibeBox -> liftEffect (leaveField "vibe-box") $> Nothing
   ShareLink session ->
     attempt (liftEffect (shareLink session) >>= shareOrCopy) <#> case _ of
-      Right Copied -> Just LinkCopied
+      Right Copied -> Just (Invite LinkCopied)
       _ -> Nothing
   Join { session, craving, place } -> do
     for_ craving (void <<< setCraving session)
@@ -64,32 +64,32 @@ run = case _ of
       -- Only reached when nobody else in the session has a location either
       noLocation problem e = LocationFailed session user problem (errorText e)
     in
-      Just <<< either (either noLocation (const failed) located) Loaded <$> getRestaurants user loc Nothing
-  Widen user loc from -> Just <<< either failed Widened <$> getRestaurants user loc (Just from)
-  SearchPast user loc from -> Just <<< either failed Loaded <$> getRestaurants user loc (Just from)
-  LookUpPlaces query -> Just <<< PlacesFound <<< lmap errorText <$> findPlaces query
+      Just <<< either (either noLocation (const failed) located) (Session <<< Loaded) <$> getRestaurants user loc Nothing
+  Widen user loc from -> Just <<< either failed (Session <<< Widened) <$> getRestaurants user loc (Just from)
+  SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
+  LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query
   Locate session user -> Just <<< Started session user <$> geolocation
   StartAt session user place -> setPlace session (Just place) $> Just (Started session user (Right (locOf place)))
   SendSwipe user decision -> do
     liftEffect $ flyOut (if decision.liked then Swipe.Right else Swipe.Left)
-    decide user decision.id decision.liked <#> Just <<< either (swipeFailed decision) (Decided decision)
-  Resend user d -> decide user d.id d.liked >>= either (const (run (After retryEvery RetryUnsent))) (const (pure (Just Resent)))
-  TakeBack user swipe -> undo user swipe.restaurant.id <#> Just <<< Undid swipe <<< either (const Nothing) Just
+    decide user decision.id decision.liked <#> Just <<< either (swipeFailed decision) (Session <<< Decided decision)
+  Resend user d -> decide user d.id d.liked >>= either (const (run (After retryEvery (Session RetryUnsent)))) (const (pure (Just (Session Resent))))
+  TakeBack user swipe -> undo user swipe.restaurant.id <#> Just <<< Session <<< Undid swipe <<< either (const Nothing) Just
   SendHeartbeat user wait -> do
     hidden <- liftEffect tabHidden
-    if hidden then run (After (seconds wait) Heartbeat)
-    else Just <<< HeardBack <<< either (const Nothing) Just <$> heartbeat user
+    if hidden then run (After (seconds wait) (Session Heartbeat))
+    else Just <<< Session <<< HeardBack <<< either (const Nothing) Just <$> heartbeat user
   Vibrate -> liftEffect vibrate $> Nothing
 
 -- | A swipe that didn't get through is kept, unless the session is gone
 swipeFailed :: Decision -> ApiError -> Message
 swipeFailed d = case _ of
-  Failed _ -> NotSent d
+  Failed _ -> Session (NotSent d)
   other -> failed other
 
 -- | The vibe as saved by the backend
 savedVibe :: ∀ e. Either e Vibe -> Maybe Message
-savedVibe = either (const Nothing) (Just <<< VibeSaved)
+savedVibe = either (const Nothing) (Just <<< Lobby <<< VibeSaved)
 
 -- | Show a failed request to the user
 failed :: ApiError -> Message

@@ -2,29 +2,28 @@ module Tender.View (view) where
 
 import Prelude
 
-import Data.Foldable (fold, foldMap)
-
 import Data.Array (elem, head, length)
+import Data.Foldable (fold, foldMap)
 import Data.Maybe (Maybe(..))
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
-import Tender.Message (Message(..))
+import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
 import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo)
 import Tender.Types (photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
-import Tender.View.PlacePicker (PickerMessages, placePicker)
-import Tender.View.Presence (sessionButton, waitingOn)
 import Tender.View.Lobby (LobbyMessages, lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
 import Tender.View.Notice (broughtBack, notice)
+import Tender.View.PlacePicker (PickerMessages, placePicker)
+import Tender.View.Presence (sessionButton, waitingOn)
 import Tender.View.Session (searchFurther, sessionSheet)
 import Tender.View.States (cardSkeleton, needLocation, outOfRestaurants, problem, setting)
 
 -- | Undo, when the newest swipe can be taken back now
 undoIn :: Swiper -> Screen -> Maybe Message
-undoIn swiper screen = if canUndo swiper screen then Just Undo else Nothing
+undoIn swiper screen = if canUndo swiper screen then Just (Session Undo) else Nothing
 
 -- | What undo would take back, e.g. "Undo nope on Pho Real"
 undoLabel :: Swiper -> String
@@ -35,7 +34,7 @@ undoLabel swiper = case head swiper.history of
   Nothing -> "Nothing to undo"
 
 pickerMessages :: PickerMessages Message
-pickerMessages = { open: OpenPicker, clear: ClearPlace, query: PlaceQuery, find: FindPlaces, choose: ChoosePlace, close: ClosePicker }
+pickerMessages = { open: Picker OpenPicker, clear: Picker ClearPlace, query: Picker <<< PlaceQuery, find: Picker FindPlaces, choose: Picker <<< ChoosePlace, close: Picker ClosePicker }
 
 -- | `view` updates the app markup whenever the model is updated
 view :: Model -> Html Message
@@ -46,7 +45,7 @@ view = case _ of
     outside false
       [ case picker of
           Just p -> HE.div [ HA.class' "flex flex-1 flex-col justify-center" ] [ placePicker p pickerMessages ]
-          Nothing -> needLocation message { retry: RetryLocation, choose: OpenPicker }
+          Nothing -> needLocation message { retry: RetryLocation, choose: Picker OpenPicker }
       ]
   InLobby l -> outside true [ lobby l lobbyMessages ]
   Active swiper screen -> inSession swiper screen
@@ -58,10 +57,10 @@ outside fill = page { matches: Nothing, newSession: Just NewSession, session: No
 
 lobbyMessages :: LobbyMessages Message
 lobbyMessages =
-  { share: ShareInvite
-  , start: StartSwiping
-  , bigQR: ToggleQR
-  , vibe: { toggle: ToggleChip, pick: PickChip, open: OpenVibe, close: CloseVibe, draft: DraftCraving, price: SetCeiling }
+  { share: Invite ShareInvite
+  , start: Lobby StartSwiping
+  , bigQR: Lobby ToggleQR
+  , vibe: { toggle: Lobby <<< ToggleChip, pick: Lobby <<< PickChip, open: Lobby OpenVibe, close: Lobby CloseVibe, draft: Lobby <<< DraftCraving, price: Lobby <<< SetCeiling }
   , picker: pickerMessages
   }
 
@@ -69,7 +68,7 @@ lobbyMessages =
 -- | what's in front, then a toast and a sheet over it
 inSession :: Swiper -> Screen -> Html Message
 inSession swiper screen =
-  page { matches: Just { count: length swiper.matches, open: ToggleMatches }, newSession: Nothing, session: Just (sessionButton swiper.people ToggleSession), fill: true } $
+  page { matches: Just { count: length swiper.matches, open: Session ToggleMatches }, newSession: Nothing, session: Just (sessionButton swiper.people (Session ToggleSession)), fill: true } $
     [ announcement
         ( case screen of
             Matched r -> Just r
@@ -79,7 +78,7 @@ inSession swiper screen =
     , broughtBack swiper
     , inFront swiper screen
     ]
-      <> foldMap (\t -> [ HE.div_ [ toast t { open: ToggleMatches, dismiss: HideToast t.match.id } ] ]) swiper.toast
+      <> foldMap (\t -> [ HE.div_ [ toast t { open: Session ToggleMatches, dismiss: Session (HideToast t.match.id) } ] ]) swiper.toast
       <> foldMap (pure <<< openSheet swiper screen) swiper.sheet
 
 -- | The card and the buttons, the match, or what to do when there are none left
@@ -94,25 +93,25 @@ inFront swiper screen = case screen of
       , undo: undoIn swiper screen
       , further:
           if swiper.radius < swiper.maxRadius then
-            Just { label: searchFurther swiper, search: SearchFurther }
+            Just { label: searchFurther swiper, search: Session SearchFurther }
           else Nothing
       }
   Swiping r ->
     HE.div [ HA.class' "flex max-h-[52rem] min-h-0 flex-1 flex-col gap-4" ]
       -- The card is keyed so each restaurant gets a fresh element. Flame
       -- needs keyed elements kept apart from unkeyed siblings.
-      [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.vibe, photo: swiper.photo, toggleDetails: ToggleDetails, returned: _.liked <$> swiper.returned } r ]
-      , actionBar { nope: Dislike, like: Like, undo: undoIn swiper screen, undoLabel: undoLabel swiper }
+      [ HE.div [ HA.class' "flex min-h-0 flex-1 flex-col" ] [ restaurantCard { likedByOthers: elem r.id swiper.othersLiked, vibe: swiper.vibe, photo: swiper.photo, toggleDetails: Session ToggleDetails, returned: _.liked <$> swiper.returned } r ]
+      , actionBar { nope: Session Dislike, like: Session Like, undo: undoIn swiper screen, undoLabel: undoLabel swiper }
       -- Start loading the next photo so it's there when this card goes
       , HE.div [ HA.class' "hidden" ]
           (map (\url -> HE.img [ HA.src url, HA.alt "" ]) (foldMap pure (head swiper.upcoming >>= (_.photos >>> head) >>= photoUrl)))
       ]
-  Matched r -> celebration r Continue
+  Matched r -> celebration r (Session Continue)
 
 -- | The sheet that's open. The details belong to the card in front.
 openSheet :: Swiper -> Screen -> Sheet -> Html Message
 openSheet swiper screen = case _, screen of
-  MatchesSheet, _ -> matchesSheet swiper.matches ToggleMatches
+  MatchesSheet, _ -> matchesSheet swiper.matches (Session ToggleMatches)
   SessionSheet, _ -> sessionSheet swiper
-  DetailsSheet, Swiping r -> detailsSheet swiper.vibe ToggleDetails r
+  DetailsSheet, Swiping r -> detailsSheet swiper.vibe (Session ToggleDetails) r
   DetailsSheet, _ -> HE.text ""

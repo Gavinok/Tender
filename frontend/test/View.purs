@@ -9,7 +9,7 @@ import Data.Tuple (Tuple(..))
 import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
-import Tender.Message (Message(..))
+import Tender.Message (Message(..), SessionMessage(..))
 import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
@@ -70,13 +70,13 @@ spec = do
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) ">Start a new session<"
     it "slides the toast away after a while or when dismissed, unless a newer one replaced it" do
       let shown id = Just { match: restaurant id, leaving: false }
-      step (Active swiper { toast = shown "a" } (Swiping (restaurant "b"))) (HideToast (RestaurantId "a"))
-        `shouldEqual` Tuple (Active swiper { toast = Just { match: restaurant "a", leaving: true } } (Swiping (restaurant "b"))) [ After toastSlide (ToastGone (RestaurantId "a")) ]
-      step (Active swiper { toast = Just { match: restaurant "a", leaving: true } } (Swiping (restaurant "b"))) (ToastGone (RestaurantId "a"))
+      step (Active swiper { toast = shown "a" } (Swiping (restaurant "b"))) (Session (HideToast (RestaurantId "a")))
+        `shouldEqual` Tuple (Active swiper { toast = Just { match: restaurant "a", leaving: true } } (Swiping (restaurant "b"))) [ After toastSlide (Session (ToastGone (RestaurantId "a"))) ]
+      step (Active swiper { toast = Just { match: restaurant "a", leaving: true } } (Swiping (restaurant "b"))) (Session (ToastGone (RestaurantId "a")))
         `shouldEqual` Tuple (Active swiper (Swiping (restaurant "b"))) []
-      step (Active swiper { toast = shown "z" } (Swiping (restaurant "b"))) (HideToast (RestaurantId "a"))
+      step (Active swiper { toast = shown "z" } (Swiping (restaurant "b"))) (Session (HideToast (RestaurantId "a")))
         `shouldEqual` Tuple (Active swiper { toast = shown "z" } (Swiping (restaurant "b"))) []
-      step (Active swiper { toast = shown "z" } (Swiping (restaurant "b"))) (ToastGone (RestaurantId "a"))
+      step (Active swiper { toast = shown "z" } (Swiping (restaurant "b"))) (Session (ToastGone (RestaurantId "a")))
         `shouldEqual` Tuple (Active swiper { toast = shown "z" } (Swiping (restaurant "b"))) []
     it "keeps the toast up through the next swipe" do
       let shown id = Just { match: restaurant id, leaving: false }

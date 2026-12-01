@@ -22,16 +22,16 @@ module Tender.App
 import Prelude
 
 import Data.Either (either)
-import Data.Maybe (Maybe(..), isJust, maybe)
+import Data.Maybe (Maybe(..), maybe)
 import Data.String (trim)
 import Data.Tuple.Nested ((/\))
 import Flame (Update)
 import Tender.App.Lobby (inLobby)
 import Tender.App.Session (inSession)
 import Tender.Browser (LocationProblem(..))
-import Tender.Effects (Effect(..), Updated, firstHeartbeat)
-import Tender.Message (Message(..))
-import Tender.Model (LobbySheet(..), Lookup(..), Model(..), NoLocation, Screen(..), Sheet(..), newLobby, newPicker, newSwiper, pickerOf, sheetOpen, toPlace, withPicker, looking, shownResults)
+import Tender.Effects (Effect(..), Updated, copiedFor, firstHeartbeat)
+import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
+import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), looking, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, shownResults, toPlace, withPicker)
 import Tender.Run (run)
 
 -- | What went wrong finding the user's location, and what they can do
@@ -45,27 +45,27 @@ locationText = case _ of
   Unsupported -> "This browser can't share your location with Tender."
 
 -- | What a key does, if anything. Escape closes whatever is on top: in the
--- | lobby the big QR code, then the place lookup, then the vibe box; while
+-- | lobby the big QR code or the place lookup, then the vibe box; while
 -- | swiping the match screen, then a sheet. Undo and the arrow keys don't
 -- | reach past an open sheet.
 keyMessage :: Model -> String -> Maybe Message
 keyMessage model key = case model, key of
   InLobby lobby, "Escape" -> case lobby.sheet, lobby.vibeBox of
-    Just BigQR, _ -> Just ToggleQR
-    Just (PlacePicker _), _ -> Just ClosePicker
-    Nothing, Just _ -> Just CloseVibe
+    Just BigQR, _ -> Just (Lobby ToggleQR)
+    Just (PlacePicker _), _ -> Just (Picker ClosePicker)
+    Nothing, Just _ -> Just (Lobby CloseVibe)
     Nothing, Nothing -> Nothing
-  Active _ (Matched _), "Escape" -> Just Continue
-  Active swiper _, "Escape" -> closing <$> swiper.sheet
+  Active _ (Matched _), "Escape" -> Just (Session Continue)
+  Active swiper _, "Escape" -> Session <<< closing <$> swiper.sheet
   Active swiper _, _ | sheetOpen swiper -> Nothing
-  Active _ _, "Backspace" -> Just Undo
-  Active _ _, "z" -> Just Undo
-  Active _ (Swiping _), "ArrowRight" -> Just Like
-  Active _ (Swiping _), "ArrowLeft" -> Just Dislike
+  Active _ _, "Backspace" -> Just (Session Undo)
+  Active _ _, "z" -> Just (Session Undo)
+  Active _ (Swiping _), "ArrowRight" -> Just (Session Like)
+  Active _ (Swiping _), "ArrowLeft" -> Just (Session Dislike)
   _, _ -> Nothing
 
 -- | The message that closes the sheet
-closing :: Sheet -> Message
+closing :: Sheet -> SessionMessage
 closing = case _ of
   MatchesSheet -> ToggleMatches
   SessionSheet -> ToggleSession
@@ -75,7 +75,6 @@ closing = case _ of
 init :: Model
 init = Loading
 
--- | `update` is called to handle events
 -- | `step`, as Flame runs it: with its effects carried out
 update :: Update Model Message
 update model message = map (map run) (step model message)
@@ -93,31 +92,54 @@ step model = case model, _ of
     InLobby (newLobby session link) /\ [ CheckVibe session ]
   _, Started session user located ->
     Active (newSwiper session user (either (const Nothing) Just located)) Fetching
-      /\ [ FirstSearch session user located, After firstHeartbeat Heartbeat ]
+      /\ [ FirstSearch session user located, After firstHeartbeat (Session Heartbeat) ]
   _, LocationFailed session user problem serverSaid ->
     NeedLocation { session, user, message: locationText problem <> " " <> serverSaid, picker: Nothing } /\ []
-  _, ClosePicker -> withPicker model (const Nothing) /\ []
-  _, PlaceQuery q -> withPicker model (map _ { query = q }) /\ []
-  _, FindPlaces -> case pickerOf model of
+  NeedLocation { session, user }, RetryLocation -> Loading /\ [ Locate session user ]
+  _, Picker message -> picking model message
+  _, Invite message -> inviting model message
+  InLobby lobby, Lobby message -> inLobby lobby message
+  Active swiper screen, Session message -> inSession swiper screen message
+  -- A message for somewhere the user has left, e.g. a late reply
+  _, _ -> model /\ []
+
+-- | The place lookup, open in the lobby or when there's no location
+picking :: Model -> PickerMessage -> Updated
+picking model = case _ of
+  OpenPicker -> case model of
+    InLobby lobby | not lobby.vibe.locked -> InLobby lobby { sheet = Just (PlacePicker newPicker) } /\ []
+    NeedLocation n -> NeedLocation n { picker = Just newPicker } /\ []
+    _ -> model /\ []
+  ClosePicker -> withPicker model (const Nothing) /\ []
+  PlaceQuery q -> withPicker model (map _ { query = q }) /\ []
+  FindPlaces -> case pickerOf model of
     -- The backend says if it's too short or long, as it checks anyway
     Just p | not (looking p.lookup) ->
       withPicker model (map _ { lookup = Looking (shownResults p.lookup) })
         /\ [ LookUpPlaces (trim p.query) ]
     _ -> model /\ []
-  _, PlacesFound found ->
+  PlacesFound found ->
     withPicker model (map _ { lookup = either LookupFailed Results found }) /\ []
-  InLobby lobby, message -> inLobby lobby message
-  NeedLocation n, message -> needingLocation n message
-  Active swiper screen, message -> inSession swiper screen message
-  -- Anything else is a stale message, e.g. from a double click
-  _, _ -> model /\ []
+  ChoosePlace f -> case model of
+    InLobby lobby | not lobby.vibe.locked ->
+      InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Just (toPlace f) } }
+        /\ [ StorePlace lobby.session (Just (toPlace f)) ]
+    -- Nobody has a location yet, so the session isn't locked and this sticks
+    NeedLocation { session, user } -> Loading /\ [ StartAt session user (toPlace f) ]
+    _ -> model /\ []
+  ClearPlace -> case model of
+    InLobby lobby | not lobby.vibe.locked ->
+      InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Nothing } }
+        /\ [ StorePlace lobby.session Nothing ]
+    _ -> model /\ []
 
--- | Joined, but with nowhere to search from yet
-needingLocation :: NoLocation -> Message -> Updated
-needingLocation n@{ session, user } = case _ of
-  RetryLocation ->
-    Loading /\ [ Locate session user ]
-  OpenPicker -> NeedLocation n { picker = Just newPicker } /\ []
-  -- Nobody has a location yet, so the session isn't locked and this sticks
-  ChoosePlace f -> Loading /\ [ StartAt session user (toPlace f) ]
-  _ -> NeedLocation n /\ []
+-- | Inviting more people, from the lobby or the session sheet
+inviting :: Model -> InviteMessage -> Updated
+inviting model = case _, model of
+  ShareInvite, InLobby { session } -> model /\ [ ShareLink session ]
+  ShareInvite, Active { session } _ -> model /\ [ ShareLink session ]
+  LinkCopied, InLobby lobby -> InLobby lobby { copied = true } /\ [ After copiedFor (Invite HideCopied) ]
+  LinkCopied, Active swiper screen -> Active swiper { copied = true } screen /\ [ After copiedFor (Invite HideCopied) ]
+  HideCopied, InLobby lobby -> InLobby lobby { copied = false } /\ []
+  HideCopied, Active swiper screen -> Active swiper { copied = false } screen /\ []
+  _, _ -> model /\ []

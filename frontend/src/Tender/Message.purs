@@ -2,6 +2,10 @@
 -- | comes back from the server and the browser
 module Tender.Message
   ( Message(..)
+  , LobbyMessage(..)
+  , PickerMessage(..)
+  , InviteMessage(..)
+  , SessionMessage(..)
   ) where
 
 import Prelude
@@ -16,13 +20,14 @@ import Tender.Model (Decision, Swipe)
 import Tender.Types (ErrorMessage, Found, Loc, RestaurantId, SessionId, Url, UserId)
 import Tender.Vibe (Vibe)
 
--- | Everything `update` reacts to, grouped by where it happens. Messages
--- | that arrive in the wrong state, e.g. a late reply, are ignored.
+-- | Everything `update` reacts to. The messages for one area are their own
+-- | type, so the function that handles that area has to handle all of
+-- | them. A message for an area the user has left, e.g. a late reply, is
+-- | ignored.
 data Message
   -- Starting, joining and leaving
   = DetermineSession
   | JoinSession SessionId Url
-  | StartSwiping
   -- | Joined, with the user's location or why it couldn't be found
   | Started SessionId UserId (Either LocationProblem Loc)
   -- | The search had no location to use, with why the user's couldn't be
@@ -37,9 +42,14 @@ data Message
   | NewSession
   -- | A key pressed anywhere on the page
   | KeyPressed String
+  | Lobby LobbyMessage
+  | Picker PickerMessage
+  | Invite InviteMessage
+  | Session SessionMessage
 
-  -- The lobby's vibe
-  | ToggleChip String
+-- | Waiting in the lobby
+data LobbyMessage
+  = ToggleChip String
   -- | A chip picked from the suggestions, which stands in for typing
   | PickChip String
   -- | The most a meal can cost a person, or Nothing for any price
@@ -58,9 +68,12 @@ data Message
   -- | Stop pointing out that the place changed
   | PlaceSeen
   | ToggleQR
+  | StartSwiping
 
-  -- Choosing where the group is eating, instead of using locations
-  | OpenPicker
+-- | Choosing where the group is eating, instead of using locations, from
+-- | the lobby or when there's no location
+data PickerMessage
+  = OpenPicker
   | ClosePicker
   | PlaceQuery String
   | FindPlaces
@@ -69,21 +82,21 @@ data Message
   -- | Back to everyone's own locations
   | ClearPlace
 
-  -- Inviting, from the lobby or the session sheet
-  | ShareInvite
+-- | Inviting, from the lobby or the session sheet
+data InviteMessage
+  = ShareInvite
   | LinkCopied
   | HideCopied
 
-  -- The restaurants to swipe on
+-- | Swiping, between cards, and what's over them
+data SessionMessage
   -- | The restaurants from the first search, or from searching again once none were left
-  | Loaded RestaurantsResponse
+  = Loaded RestaurantsResponse
   -- | The restaurants in the new ring after searching further while swiping
   | Widened RestaurantsResponse
   | SearchFurther
   | NextPhoto
   | PreviousPhoto
-
-  -- Swiping, and taking a swipe back
   | Like
   | Dislike
   -- | The decision on this restaurant is saved. Brings the session's matches
@@ -99,8 +112,6 @@ data Message
   -- | The server's answer to taking back this swipe, or Nothing if it
   -- | couldn't be reached
   | Undid Swipe (Maybe UndoResponse)
-
-  -- Matches and who's here
   -- | Skip past the current match and keep swiping
   | Continue
   -- | Stop mentioning this match over the cards, if it's still the one shown
@@ -112,8 +123,6 @@ data Message
   -- | Who is in the session and the user's matches, or Nothing if the
   -- | heartbeat failed
   | HeardBack (Maybe PresenceResponse)
-
-  -- Sheets and notices over the cards
   | ToggleMatches
   | ToggleSession
   | ToggleDetails
@@ -122,4 +131,24 @@ data Message
 derive instance Eq Message
 derive instance Generic Message _
 instance Show Message where
+  show = genericShow
+
+derive instance Eq LobbyMessage
+derive instance Generic LobbyMessage _
+instance Show LobbyMessage where
+  show = genericShow
+
+derive instance Eq PickerMessage
+derive instance Generic PickerMessage _
+instance Show PickerMessage where
+  show = genericShow
+
+derive instance Eq InviteMessage
+derive instance Generic InviteMessage _
+instance Show InviteMessage where
+  show = genericShow
+
+derive instance Eq SessionMessage
+derive instance Generic SessionMessage _
+instance Show SessionMessage where
   show = genericShow
