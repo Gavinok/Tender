@@ -24,10 +24,10 @@ module Test.Fixtures
 
 import Prelude
 
-import Data.Array (length)
 import Data.Maybe (Maybe(..))
-import Data.Tuple (Tuple(..))
+import Data.Tuple (Tuple)
 import Tender.App as App
+import Tender.Effects (Effect)
 import Tender.Message (Message(..))
 import Tender.Model (Lobby, Model, Picker, Swipe, Swiper, newSwiper)
 import Tender.Types (Found, Person, Place, Restaurant, RestaurantId(..), SessionId(..), UserId(..))
@@ -124,7 +124,6 @@ yes id = { restaurant: restaurant id, liked: true, matched: false }
 matchedOn :: String -> Swipe
 matchedOn id = { restaurant: restaurant id, liked: true, matched: true }
 
--- | The model after a message, and how many requests it started
-step :: Model -> Message -> Tuple Model Int
-step model msg = case App.step model msg of
-  Tuple m effects -> Tuple m (length effects)
+-- | The model after a message, and the effects it asks for
+step :: Model -> Message -> Tuple Model (Array Effect)
+step = App.step
