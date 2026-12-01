@@ -40,7 +40,7 @@ module Tender.Model
 
 import Prelude
 
-import Data.Array (cons, elem, filter, head, null, take, uncons)
+import Data.Array (cons, elem, filter, head, notElem, null, take, uncons)
 import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe(..), isJust, maybe)
 import Data.Show.Generic (genericShow)
@@ -292,7 +292,7 @@ locOf p = { latitude: p.latitude, longitude: p.longitude }
 newMatches :: Array RestaurantId -> Swiper -> { new :: Array Restaurant, swiper :: Swiper }
 newMatches ids swiper =
   let
-    new = filter (\l -> elem l.id ids && not (elem l.id (_.id <$> swiper.matches))) swiper.liked
+    new = filter (\l -> elem l.id ids && notElem l.id (_.id <$> swiper.matches)) swiper.liked
   in
     { new, swiper: swiper { matches = new <> swiper.matches } }
 

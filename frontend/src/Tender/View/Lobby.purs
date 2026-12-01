@@ -2,7 +2,7 @@ module Tender.View.Lobby (LobbyMessages, VibeMessages, lobby) where
 
 import Prelude
 
-import Data.Array (elem, filter, null)
+import Data.Array (elem, filter, notElem, null)
 import Data.Int (fromString)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, isNothing, maybe)
 import Data.Monoid (guard)
@@ -137,7 +137,7 @@ vibeBox l@{ vibe } on =
   draft = fromMaybe "" l.vibeBox
   chosen = filter (\c -> elem c.id vibe.chips) vibe.choices
   typed = toLower (trim draft)
-  suggested = filter (\c -> not (elem c.id vibe.chips) && (not vibeOpen || contains (Pattern typed) (toLower c.label))) vibe.choices
+  suggested = filter (\c -> notElem c.id vibe.chips && (not vibeOpen || contains (Pattern typed) (toLower c.label))) vibe.choices
   -- 32px to look at, with a 44px tap area
   tapArea = "relative shrink-0 before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-[''] "
   token c =
