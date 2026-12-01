@@ -13,6 +13,7 @@ module Tender.Model
   , shownResults
   , Swiper
   , Reach
+  , Outbox
   , Swipe
   , Toast
   , Decision
@@ -74,8 +75,6 @@ type Swiper =
   , warningDismissed :: Boolean
   -- | A match after the first, mentioned over the cards until the next swipe
   , toast :: Maybe Toast
-  -- | Swipes the server hasn't heard yet, oldest first, sent again in the background
-  , unsent :: Array Decision
   -- | The session's vibe chips
   , vibe :: Array Chip
   -- | What the group typed it's craving
@@ -84,9 +83,7 @@ type Swiper =
   , ceiling :: Maybe Int
   -- | The last few swipes, newest first, to take back
   , history :: Array Swipe
-  -- | A swipe or an undo is on its way to the server, so undo waits: it
-  -- | could otherwise overtake the swipe it takes back
-  , waiting :: Boolean
+  , outbox :: Outbox
   -- | The swipe just taken back, whose card flies back in from its side
   , returned :: Maybe Swipe
   }
@@ -116,6 +113,12 @@ withoutDetails open = if open == Just DetailsSheet then Nothing else open
 -- | How far the session searches, in metres, how far it can go, and whether
 -- | a wider search is already on its way
 type Reach = { radius :: Number, maxRadius :: Number, widening :: Boolean }
+
+-- | What's on its way to the server. While a swipe or an undo is
+-- | `waiting`, or swipes are `unsent` (oldest first, sent again in the
+-- | background), undo waits: it could otherwise overtake the swipe it takes
+-- | back.
+type Outbox = { unsent :: Array Decision, waiting :: Boolean }
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -221,7 +224,7 @@ instance Show Model where
 -- | the server or waiting to be sent, it didn't make a match, and a card or
 -- | the out-of-restaurants screen is showing
 canUndo :: Swiper -> Screen -> Boolean
-canUndo swiper screen = not swiper.waiting && null swiper.unsent && maybe false (not <<< _.matched) (head swiper.history) && showing
+canUndo swiper screen = not swiper.outbox.waiting && null swiper.outbox.unsent && maybe false (not <<< _.matched) (head swiper.history) && showing
   where
   showing = case screen of
     Swiping _ -> true
@@ -322,12 +325,11 @@ newSwiper session user loc =
   , sheet: Nothing
   , copied: false
   , toast: Nothing
-  , unsent: []
   , warningDismissed: false
   , vibe: []
   , craving: Nothing
   , ceiling: Nothing
   , history: []
-  , waiting: false
+  , outbox: { unsent: [], waiting: false }
   , returned: Nothing
   }

@@ -27,7 +27,7 @@ broughtBack swiper =
 -- | sent, while the location warning can be dismissed
 notice :: Swiper -> Html Message
 notice swiper
-  | not (null swiper.unsent) = offlineNotice
+  | not (null swiper.outbox.unsent) = offlineNotice
   | isNothing swiper.loc && not swiper.warningDismissed = locationWarning (Session DismissWarning)
   | otherwise = HE.text ""
 

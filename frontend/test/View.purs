@@ -60,8 +60,8 @@ spec = do
       renders (Active swiper (Swiping (restaurant "a"))) "aria-label=\"Session: 1 here\""
       renders (Active swiper { people = [ me, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 } ] } (Swiping (restaurant "a"))) ">F1<"
     it "shows one notice at a time, unsent swipes before the location warning" do
-      renders (Active swiper { loc = Nothing, unsent = [ { id: RestaurantId "a", liked: true } ] } (Swiping (restaurant "b"))) "Your swipes are saved"
-      rendersNot (Active swiper { loc = Nothing, unsent = [ { id: RestaurantId "a", liked: true } ] } (Swiping (restaurant "b"))) "get your location"
+      renders (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
+      rendersNot (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "get your location"
     it "shows the craving with the vibe in the session sheet" do
       renders (Active swiper { sheet = Just SessionSheet, vibe = [ patio ], craving = Just "ramen" } (Swiping (restaurant "a"))) ">“ramen”<"
     it "offers the invite and a new session in the session sheet" do
@@ -106,7 +106,7 @@ spec = do
     it "says who the group is waiting on when out of cards" do
       renders (Active swiper { people = [ { you: true, status: Status.Swiping, swiped: 5, left: Just 0 }, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 }, { you: false, status: Status.Done, swiped: 9, left: Just 0 } ] } NoneLeft) "Waiting on Friend 1 (12 left)"
     it "tells people their swipes are waiting while some are unsent" do
-      renders (Active swiper { unsent = [ { id: RestaurantId "a", liked: true } ] } (Swiping (restaurant "b"))) "Your swipes are saved"
+      renders (Active swiper { outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
     it "shows a local QR code in the lobby, without the unreadable link under it" do
       renders (InLobby lobbyAt) "src=\"data:image/svg+xml"
       renders (InLobby lobbyAt) "Share invite"

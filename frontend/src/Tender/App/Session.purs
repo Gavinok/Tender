@@ -21,7 +21,7 @@ swipeCard swiper r liked =
   let
     decision = { id: r.id, liked }
   in
-    Active swiper { waiting = true } (Swiping r) /\ [ SendSwipe swiper.user decision ]
+    Active swiper { outbox { waiting = true } } (Swiping r) /\ [ SendSwipe swiper.user decision ]
 
 -- | Show the next restaurant, or say there are none left
 advance :: Swiper -> Updated
@@ -78,7 +78,7 @@ inSession swiper screen = case _ of
       let
         liked = if d.liked then cons r swiper.liked else swiper.liked
         swipe = { restaurant: r, liked: d.liked, matched: d.liked && elem r.id answer.matches }
-        { new, swiper: next } = newMatches answer.matches swiper { upcoming = likedFirst answer.othersLiked swiper.upcoming, othersLiked = answer.othersLiked, liked = liked, people = answer.people, history = remember swipe swiper.history, waiting = false }
+        { new, swiper: next } = newMatches answer.matches swiper { upcoming = likedFirst answer.othersLiked swiper.upcoming, othersLiked = answer.othersLiked, liked = liked, people = answer.people, history = remember swipe swiper.history, outbox { waiting = false } }
       in
         -- Celebrate the first match, newest first; later ones get a toast so
         -- swiping isn't interrupted. Any others are in the list of matches.
@@ -89,13 +89,13 @@ inSession swiper screen = case _ of
           Nothing -> advance next
     -- Late, and the card has already gone, so a doubled response can't skip
     -- one. Who's here and how far along is still news.
-    _ -> Active swiper { people = answer.people, waiting = false } screen /\ []
+    _ -> Active swiper { people = answer.people, outbox { waiting = false } } screen /\ []
   -- The card has already flown off, so carry on with the next and keep trying
   -- quietly. Only a vanished session is worth stopping for.
   NotSent d ->
     let
-      queued = swiper { unsent = snoc swiper.unsent d, waiting = false }
-      retry = guard (null swiper.unsent) [ After retryEvery (Session RetryUnsent) ]
+      queued = swiper { outbox { unsent = snoc swiper.outbox.unsent d, waiting = false } }
+      retry = guard (null swiper.outbox.unsent) [ After retryEvery (Session RetryUnsent) ]
     in
       case screen of
         Swiping r | r.id == d.id ->
@@ -105,11 +105,11 @@ inSession swiper screen = case _ of
           in
             shown /\ (effects <> retry)
         _ -> Active queued screen /\ retry
-  RetryUnsent -> case head swiper.unsent of
+  RetryUnsent -> case head swiper.outbox.unsent of
     Just d -> unchanged [ Resend swiper.user d ]
     Nothing -> unchanged []
   -- On to the next unsent swipe, if there is one
-  Resent -> inSession swiper { unsent = drop 1 swiper.unsent } screen RetryUnsent
+  Resent -> inSession swiper { outbox { unsent = drop 1 swiper.outbox.unsent } } screen RetryUnsent
   NextPhoto -> case screen of
     Swiping r -> Active swiper { photo = min (swiper.photo + 1) (max 0 (length r.photos - 1)) } screen /\ []
     _ -> unchanged []
@@ -119,7 +119,7 @@ inSession swiper screen = case _ of
   -- Taking back the newest swipe. Not optimistic: the card comes back once
   -- the server has forgotten the decision.
   Undo -> case head swiper.history of
-    Just swipe | canUndo swiper screen -> Active swiper { waiting = true } screen /\ [ TakeBack swiper.user swipe ]
+    Just swipe | canUndo swiper screen -> Active swiper { outbox { waiting = true } } screen /\ [ TakeBack swiper.user swipe ]
     _ -> unchanged []
   Undid swipe (Just r)
     -- Taken back: the card in front goes back on the pile, and the swiped
@@ -137,7 +137,7 @@ inSession swiper screen = case _ of
               , liked = filter (\l -> l.id /= swipe.restaurant.id) swiper.liked
               , othersLiked = r.othersLiked
               , people = r.people
-              , waiting = false
+              , outbox { waiting = false }
               , returned = Just swipe
               , photo = 0
               , sheet = withoutDetails swiper.sheet
@@ -148,12 +148,12 @@ inSession swiper screen = case _ of
     -- stays, and the match is news
     | otherwise ->
         let
-          { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, people = r.people, othersLiked = r.othersLiked, waiting = false }
+          { new, swiper: next } = newMatches r.matches swiper { history = markMatched swiper.history, people = r.people, othersLiked = r.othersLiked, outbox { waiting = false } }
         in
           case head new of
             Just m -> Active next { toast = Just { match: m, leaving: false } } screen /\ [ Vibrate, After toastFor (Session (HideToast m.id)) ]
             Nothing -> Active next screen /\ []
-  Undid _ Nothing -> Active swiper { waiting = false } screen /\ []
+  Undid _ Nothing -> Active swiper { outbox { waiting = false } } screen /\ []
   Continue -> case screen of
     Matched _ -> advance swiper
     _ -> unchanged []

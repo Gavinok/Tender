@@ -57,7 +57,7 @@ spec = do
 
     it "keeps swiping when a swipe can't be sent, and sends it again later" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (NotSent { id: RestaurantId "a", liked: true }))
-        `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], unsent = [ { id: RestaurantId "a", liked: true } ], history = [ yes "a" ] } (Swiping (restaurant "b"))) [ After retryEvery (Session RetryUnsent) ]
+        `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: true } ] }, history = [ yes "a" ] } (Swiping (restaurant "b"))) [ After retryEvery (Session RetryUnsent) ]
 
     it "remembers a like that isn't a match yet" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (likedWithMatches "a" [])
@@ -73,15 +73,15 @@ spec = do
 
     it "sends a like while swiping" do
       step (Active swiper (Swiping (restaurant "a"))) (Session Like)
-        `shouldEqual` Tuple (Active swiper { waiting = true } (Swiping (restaurant "a"))) [ SendSwipe (UserId "u") { id: RestaurantId "a", liked: true } ]
+        `shouldEqual` Tuple (Active swiper { outbox { waiting = true } } (Swiping (restaurant "a"))) [ SendSwipe (UserId "u") { id: RestaurantId "a", liked: true } ]
 
     it "sends a dislike while swiping" do
       step (Active swiper (Swiping (restaurant "a"))) (Session Dislike)
-        `shouldEqual` Tuple (Active swiper { waiting = true } (Swiping (restaurant "a"))) [ SendSwipe (UserId "u") { id: RestaurantId "a", liked: false } ]
+        `shouldEqual` Tuple (Active swiper { outbox { waiting = true } } (Swiping (restaurant "a"))) [ SendSwipe (UserId "u") { id: RestaurantId "a", liked: false } ]
 
     it "likes with the right arrow key" do
       step (Active swiper (Swiping (restaurant "a"))) (KeyPressed "ArrowRight")
-        `shouldEqual` Tuple (Active swiper { waiting = true } (Swiping (restaurant "a"))) [ SendSwipe (UserId "u") { id: RestaurantId "a", liked: true } ]
+        `shouldEqual` Tuple (Active swiper { outbox { waiting = true } } (Swiping (restaurant "a"))) [ SendSwipe (UserId "u") { id: RestaurantId "a", liked: true } ]
 
     it "closes the open dialog with Escape, the celebration before the matches" do
       fst (step (Active swiper { upcoming = [ restaurant "b" ] } (Matched (restaurant "a"))) (KeyPressed "Escape"))
@@ -218,11 +218,11 @@ spec = do
 
     it "takes back the last swipe once nothing else is on its way" do
       step (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) (Session Undo)
-        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) [ TakeBack (UserId "u") (nope "a") ]
-      step (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) (Session Undo)
-        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) []
-      step (Active swiper { history = [ nope "a" ], unsent = [ { id: RestaurantId "a", liked: false } ] } (Swiping (restaurant "b"))) (Session Undo)
-        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], unsent = [ { id: RestaurantId "a", liked: false } ] } (Swiping (restaurant "b"))) []
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], outbox { waiting = true } } (Swiping (restaurant "b"))) [ TakeBack (UserId "u") (nope "a") ]
+      step (Active swiper { history = [ nope "a" ], outbox { waiting = true } } (Swiping (restaurant "b"))) (Session Undo)
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], outbox { waiting = true } } (Swiping (restaurant "b"))) []
+      step (Active swiper { history = [ nope "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: false } ] } } (Swiping (restaurant "b"))) (Session Undo)
+        `shouldEqual` Tuple (Active swiper { history = [ nope "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: false } ] } } (Swiping (restaurant "b"))) []
       step (Active swiper (Swiping (restaurant "b"))) (Session Undo) `shouldEqual` Tuple (Active swiper (Swiping (restaurant "b"))) []
 
     it "doesn't take back a like that made a match" do
@@ -230,19 +230,19 @@ spec = do
         `shouldEqual` Tuple (Active swiper { history = [ matchedOn "a" ] } (Swiping (restaurant "b"))) []
 
     it "brings the card back, putting the one in front back on the pile" do
-      step (Active swiper { history = [ yes "a", nope "z" ], liked = [ restaurant "a" ], upcoming = [ restaurant "c" ], waiting = true } (Swiping (restaurant "b"))) (Session (Undid (yes "a") (Just { undone: true, matches: [], othersLiked: [], people: [ me ] })))
+      step (Active swiper { history = [ yes "a", nope "z" ], liked = [ restaurant "a" ], upcoming = [ restaurant "c" ], outbox { waiting = true } } (Swiping (restaurant "b"))) (Session (Undid (yes "a") (Just { undone: true, matches: [], othersLiked: [], people: [ me ] })))
         `shouldEqual` Tuple (Active swiper { history = [ nope "z" ], upcoming = [ restaurant "b", restaurant "c" ], people = [ me ], returned = Just (yes "a") } (Swiping (restaurant "a"))) []
 
     it "brings the last card back from the out-of-restaurants screen" do
-      step (Active swiper { history = [ nope "a" ], waiting = true } NoneLeft) (Session (Undid (nope "a") (Just { undone: true, matches: [], othersLiked: [], people: [] })))
+      step (Active swiper { history = [ nope "a" ], outbox { waiting = true } } NoneLeft) (Session (Undid (nope "a") (Just { undone: true, matches: [], othersLiked: [], people: [] })))
         `shouldEqual` Tuple (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) []
 
     it "keeps a like that turned into a match meanwhile, and says so" do
-      step (Active swiper { history = [ yes "a" ], liked = [ restaurant "a" ], matches = [ restaurant "z" ], waiting = true } (Swiping (restaurant "b"))) (Session (Undid (yes "a") (Just { undone: false, matches: [ RestaurantId "a", RestaurantId "z" ], othersLiked: [], people: [] })))
+      step (Active swiper { history = [ yes "a" ], liked = [ restaurant "a" ], matches = [ restaurant "z" ], outbox { waiting = true } } (Swiping (restaurant "b"))) (Session (Undid (yes "a") (Just { undone: false, matches: [ RestaurantId "a", RestaurantId "z" ], othersLiked: [], people: [] })))
         `shouldEqual` Tuple (Active swiper { history = [ matchedOn "a" ], liked = [ restaurant "a" ], matches = [ restaurant "a", restaurant "z" ], toast = Just { match: restaurant "a", leaving: false } } (Swiping (restaurant "b"))) [ Vibrate, After toastFor (Session (HideToast (RestaurantId "a"))) ]
 
     it "gives up quietly when the server can't be reached" do
-      step (Active swiper { history = [ nope "a" ], waiting = true } (Swiping (restaurant "b"))) (Session (Undid (nope "a") Nothing))
+      step (Active swiper { history = [ nope "a" ], outbox { waiting = true } } (Swiping (restaurant "b"))) (Session (Undid (nope "a") Nothing))
         `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } (Swiping (restaurant "b"))) []
 
     it "takes back a swipe with Backspace or Z, but not from behind a sheet" do
