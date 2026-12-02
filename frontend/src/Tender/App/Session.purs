@@ -12,7 +12,7 @@ import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
 import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), changed, editable, loadingDraft, Model(..), Screen(..), Searching(..), Sheet(..), Swiper, Wanted, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
+import Tender.Model (DraftStatus(..), cravingField, changed, editable, loadingDraft, Model(..), Screen(..), Searching(..), Sheet(..), Swiper, Wanted, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
 import Tender.Types (Restaurant)
 import Tender.Vibe (Chip)
 
@@ -245,6 +245,7 @@ inSession swiper screen = case _ of
   EditChip id -> editing \d -> d { chips = if elem id d.chips then filter (_ /= id) d.chips else snoc d.chips id, status = Editing }
   EditCraving typed -> editing _ { craving = typed, status = Editing }
   EditCeiling most -> editing _ { ceiling = most, status = Editing }
+  CravingDone -> unchanged [ LeaveField cravingField ]
   -- Only a change is sent: the same vibe again would cost the group nothing
   -- but still be a wasted tap
   ApplyVibe -> case swiper.sheet of

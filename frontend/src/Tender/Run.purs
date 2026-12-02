@@ -45,7 +45,7 @@ run = case _ of
   StoreCeiling session most -> setCeiling session most <#> savedVibe
   StoreCraving session typed -> setCraving session typed <#> savedVibe
   StorePlace session place -> setPlace session place <#> savedVibe
-  LeaveVibeBox -> liftEffect (leaveField "vibe-box") $> Nothing
+  LeaveField id -> liftEffect (leaveField id) $> Nothing
   ShareLink session ->
     attempt (liftEffect (shareLink session) >>= shareOrCopy) <#> case _ of
       Right Copied -> Just (Invite LinkCopied)

@@ -53,8 +53,8 @@ data Effect
   | StoreCeiling SessionId (Maybe Int)
   | StoreCraving SessionId String
   | StorePlace SessionId (Maybe Place)
-  -- | Take the cursor out of the vibe box, which closes the keyboard
-  | LeaveVibeBox
+  -- | Take the cursor out of the field with this id, which closes the keyboard
+  | LeaveField String
   -- | Share the invite link, or copy it: answers LinkCopied when copied
   | ShareLink SessionId
   -- | Save a craving still being typed, find where to search from (the

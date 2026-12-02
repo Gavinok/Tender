@@ -10,7 +10,7 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), draftOf, LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Model (DraftStatus(..), draftOf, loadingDraft, LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
 import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
@@ -63,9 +63,17 @@ spec = do
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Change the vibe"
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Anything goes"
       let draft = (draftOf lobbyAt.vibe { chips = [ "patio" ], craving = Just "tacos", ceiling = Just 20, choices = [ patio, veggie ], ceilings = [ 20, 30 ] })
-      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"true\">☀️ Patio<"
-      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"false\">🥦 Veggie<"
-      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"true\">Under $20<"
+      -- A chosen chip is pressed and ticked; one not chosen is neither
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "<path d=\"M20 6 9 17l-5-5\" /></svg>☀️ Patio</button>"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"false\">🥦 Veggie</button>"
+      -- One price at a time, as radio buttons, the chosen one ticked
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "<legend class=\"mb-2 font-display text-lg\">Price per person</legend>"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "type=\"radio\" name=\"vibe-edit-price\" checked=\"checked\">"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "<path d=\"M20 6 9 17l-5-5\" /></svg>Under $20</span>"
+      -- Off until something changes
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "disabled=\"disabled\" aria-busy=\"false\">"
+      renders (Active swiper { sheet = Just (VibeEditor draft { craving = "sushi" }) } (Swiping (restaurant "a"))) "aria-busy=\"false\"><svg"
+      renders (Active swiper { sheet = Just (VibeEditor (loadingDraft swiper.wanted)) } (Swiping (restaurant "a"))) "Getting the group&#39;s vibe…"
       renders (Active swiper { sheet = Just (VibeEditor draft { status = Saving }) } (Swiping (restaurant "a"))) "Changing…"
       renders (Active swiper { sheet = Just (VibeEditor draft { status = Refused "Too many changes" }) } (Swiping (restaurant "a"))) "Too many changes"
 

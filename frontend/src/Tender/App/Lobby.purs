@@ -54,7 +54,7 @@ inLobby lobby@{ session, vibe } = case _ of
         let
           picked /\ effects = inLobby lobby { vibeBox = "" <$ lobby.vibeBox } (ToggleChip id)
         in
-          picked /\ (effects <> [ LeaveVibeBox ])
+          picked /\ (effects <> [ LeaveField "vibe-box" ])
   OpenVibe
     | vibe.locked || isJust lobby.vibeBox -> unchanged []
     | otherwise -> InLobby lobby { vibeBox = Just (fromMaybe "" vibe.craving) } /\ []
@@ -67,7 +67,7 @@ inLobby lobby@{ session, vibe } = case _ of
       saved /\ effects = inLobby lobby SaveCraving
     in
       case saved of
-        InLobby l -> InLobby l { vibeBox = Nothing } /\ (effects <> [ LeaveVibeBox ])
+        InLobby l -> InLobby l { vibeBox = Nothing } /\ (effects <> [ LeaveField "vibe-box" ])
         other -> other /\ effects
   ToggleQR -> InLobby lobby { sheet = toggle BigQR lobby.sheet } /\ []
   -- Join the session and find where to search from: the chosen place, or

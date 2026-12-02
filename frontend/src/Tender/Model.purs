@@ -10,6 +10,7 @@ module Tender.Model
   , loadingDraft
   , changed
   , editable
+  , cravingField
   , Lobby
   , LobbySheet(..)
   , NoLocation
@@ -164,6 +165,10 @@ changed d =
   not (all (_ `elem` d.was.chips) d.chips && all (_ `elem` d.chips) d.was.chips)
     || tidy d.craving /= d.was.craving
     || d.ceiling /= d.was.ceiling
+
+-- | The id of the vibe editor's craving field, to take the cursor out of
+cravingField :: String
+cravingField = "vibe-edit-craving"
 
 -- | Whether the draft can be edited: not while it loads or saves
 editable :: Draft -> Boolean

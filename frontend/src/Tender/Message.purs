@@ -140,6 +140,8 @@ data SessionMessage
   | VibeLoadFailed ErrorMessage
   | EditChip String
   | EditCraving String
+  -- | Done typing the craving: Enter closes the keyboard, as in the lobby
+  | CravingDone
   | EditCeiling (Maybe Int)
   -- | Change it for everyone
   | ApplyVibe

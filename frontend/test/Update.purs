@@ -93,6 +93,10 @@ spec = do
       step (editing draft { craving = "tacos", status = Saving }) (Session ApplyVibe)
         `shouldEqual` Tuple (editing draft { craving = "tacos", status = Saving }) []
 
+    it "closes the keyboard when Enter is pressed in the craving" do
+      let editing = Active swiper { sheet = Just (VibeEditor (draftOf lobbyAt.vibe)) } (Swiping (restaurant "a"))
+      step editing (Session CravingDone) `shouldEqual` Tuple editing [ LeaveField "vibe-edit-craving" ]
+
     it "goes back to the cards once changed, and searches with it" do
       let saving = (draftOf lobbyAt.vibe) { craving = "tacos", status = Saving }
       step (Active swiper { sheet = Just (VibeEditor saving) } (Swiping (restaurant "a")))
@@ -360,12 +364,12 @@ spec = do
 
     it "closes the vibe box with Done or Escape, saving what's typed" do
       step (InLobby lobbyAt { vibeBox = Just "tacos" }) (Lobby CloseVibe)
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" } }) [ StoreCraving (SessionId "s") "tacos", LeaveVibeBox ]
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { craving = Just "tacos" } }) [ StoreCraving (SessionId "s") "tacos", LeaveField "vibe-box" ]
       fst (step (InLobby lobbyAt { vibeBox = Just "" }) (KeyPressed "Escape")) `shouldEqual` InLobby lobbyAt
 
     it "takes a picked suggestion in place of what was typed" do
       step (InLobby lobbyAt { vibeBox = Just "pat" }) (Lobby (PickChip "patio"))
-        `shouldEqual` Tuple (InLobby lobbyAt { vibe { chips = [ "patio" ] }, vibeBox = Just "" }) [ StoreChips (SessionId "s") [ "patio" ], LeaveVibeBox ]
+        `shouldEqual` Tuple (InLobby lobbyAt { vibe { chips = [ "patio" ] }, vibeBox = Just "" }) [ StoreChips (SessionId "s") [ "patio" ], LeaveField "vibe-box" ]
 
     it "keeps what's being typed when the lobby checks the vibe again" do
       step (InLobby lobbyAt { vibeBox = Just "tac" }) (Lobby (VibePolled lobbyAt.vibe { craving = Just "sushi" }))
