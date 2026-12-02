@@ -4,7 +4,7 @@ import Prelude
 
 import Data.Foldable (foldMap)
 
-import Data.Array (length, range)
+import Data.Array (length, null, range)
 import Data.Maybe (Maybe(..), maybe)
 import Flame (Html)
 import Flame.Html.Attribute as HA
@@ -108,7 +108,7 @@ celebration r continue =
 matchesSheet :: ∀ a. Array Restaurant -> a -> Html a
 matchesSheet matches close =
   sheet { title: title (length matches), close }
-    [ if length matches == 0 then
+    [ if null matches then
         HE.p [ HA.class' "text-ink/70" ] [ HE.text "Nothing yet. When someone else likes a restaurant you liked, it shows up here." ]
       else matchList matches
     ]
