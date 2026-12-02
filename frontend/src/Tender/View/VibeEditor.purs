@@ -91,12 +91,13 @@ vibeEditor changesLeft draft =
           , HA.createAttribute "enterkeyhint" "done"
           ]
       ]
-  -- Pinned to the bottom of the sheet, so the change and anything said
-  -- about it are always in view however many options there are. Off until
+  -- Pinned to the bottom of the sheet, clear of an iPhone's home indicator,
+  -- so the change and anything said about it are always in view however
+  -- many options there are. Off until
   -- something changed. The sheet's close button, a tap outside and Escape
   -- all cancel.
   bar =
-    HE.div [ HA.class' "sticky -bottom-8 -mx-5 -mb-8 flex flex-col gap-2 border-t-2 border-ink/10 bg-surface px-5 pb-8 pt-4" ]
+    HE.div [ HA.class' "sticky -bottom-[max(2rem,env(safe-area-inset-bottom))] -mx-5 -mb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col gap-2 border-t-2 border-ink/10 bg-surface px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-4" ]
       [ case draft.status of
           Refused why -> HE.p [ HA.class' "text-sm font-bold text-ink", HA.createAttribute "role" "alert" ] [ HE.text why ]
           _ -> HE.text ""

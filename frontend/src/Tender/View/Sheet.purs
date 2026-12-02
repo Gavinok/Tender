@@ -21,7 +21,7 @@ sheet { title, close } body =
         ]
         []
     , HE.section
-        [ HA.class' "relative mx-auto max-h-[85dvh] w-full max-w-md animate-sheet-up overflow-y-auto rounded-t-[2rem] border-x-[3px] border-t-[3px] border-ink bg-surface p-5 pb-8 shadow-2xl"
+        [ HA.class' "relative mx-auto max-h-[85dvh] w-full max-w-md animate-sheet-up overflow-y-auto rounded-t-[2rem] border-x-[3px] border-t-[3px] border-ink bg-surface p-5 pb-[max(2rem,env(safe-area-inset-bottom))] shadow-2xl"
         , HA.createAttribute "role" "dialog"
         , HA.createAttribute "aria-modal" "true"
         , HA.createAttribute "aria-label" title
