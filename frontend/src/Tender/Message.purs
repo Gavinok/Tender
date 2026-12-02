@@ -149,6 +149,8 @@ data SessionMessage
   | VibeRefused ErrorMessage
   -- | Back to the session sheet without changing it
   | CancelEdit
+  -- | Put the vibe back to what this person changed it from
+  | UndoVibeChange
   | DismissWarning
 
 derive instance Eq Message

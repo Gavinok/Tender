@@ -21,6 +21,10 @@ module Tender.Model
   , Swiper
   , Reach
   , Searching(..)
+  , OwnChange
+  , reloading
+  , VibeNews(..)
+  , newsRev
   , Outbox
   , Presence
   , Wanted
@@ -94,8 +98,8 @@ type Swiper =
   , copied :: Boolean
   -- | Whether they closed the warning that their location wasn't found
   , warningDismissed :: Boolean
-  -- | Show that someone just changed the vibe, and new cards follow
-  , vibeChanged :: Boolean
+  -- | News that the vibe just changed, shown over the cards for a few seconds
+  , vibeNews :: Maybe VibeNews
   }
 
 -- | The sheets that slide up over the cards, one at a time
@@ -211,8 +215,40 @@ type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe In
 data Searching
   -- | For the ring past how far the session reaches
   = Widening
-  -- | With the vibe someone changed
-  | Reloading
+  -- | With the vibe someone changed, and if it was this person, what they
+  -- | changed it from
+  | Reloading (Maybe OwnChange)
+
+-- | A change this person made: the revision it made, and the vibe before
+-- | it, to undo it
+type OwnChange = { rev :: Revision, before :: Wanted }
+
+-- | Whether a search with a changed vibe is on its way
+reloading :: Maybe Searching -> Boolean
+reloading = case _ of
+  Just (Reloading _) -> true
+  _ -> false
+
+-- | News about the vibe over the cards, each with the revision it's about,
+-- | so news of an earlier change can't clear a later one's
+data VibeNews
+  -- | Someone in the group changed it
+  = TheyChanged Revision
+  -- | This person changed it, with the vibe before, to undo
+  | YouChanged Revision Wanted
+  -- | Undoing it was refused, with why
+  | UndoRefused Revision ErrorMessage
+
+derive instance Eq VibeNews
+derive instance Generic VibeNews _
+instance Show VibeNews where
+  show = genericShow
+
+newsRev :: VibeNews -> Revision
+newsRev = case _ of
+  TheyChanged rev -> rev
+  YouChanged rev _ -> rev
+  UndoRefused rev _ -> rev
 
 derive instance Eq Searching
 derive instance Generic Searching _
@@ -429,5 +465,5 @@ newSwiper session user loc =
   , toast: Nothing
   , copied: false
   , warningDismissed: false
-  , vibeChanged: false
+  , vibeNews: Nothing
   }

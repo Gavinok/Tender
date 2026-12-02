@@ -10,7 +10,7 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), draftOf, loadingDraft, LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
+import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), VibeNews(..), draftOf, loadingDraft)
 import Tender.Types (RestaurantId(..), Revision(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
@@ -85,8 +85,15 @@ spec = do
       renders (Active swiper { reach { radius = 50000.0 } } NoneLeft) "bg-brand-500 text-white shadow-pop hover:bg-brand-600\"><svg class=\"w-5 h-5\""
 
     it "says when someone changed the vibe" do
-      renders (Active swiper { vibeChanged = true, wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 } } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. New cards from here on."
-      renders (Active swiper { vibeChanged = true } (Swiping (restaurant "a"))) "The vibe changed: anything goes."
+      let wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 }
+      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 1)), wanted = wanted } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. Cards after this one fit it."
+      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 0)) } (Swiping (restaurant "a"))) "The vibe changed: anything goes."
+      -- Floating over the cards, so the card doesn't move
+      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 0)) } (Swiping (restaurant "a"))) "fixed inset-x-4 z-10"
+      -- The person who changed it can undo it
+      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted), wanted = wanted } (Swiping (restaurant "a"))) "You changed the vibe: Under $20"
+      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted), wanted = wanted } (Swiping (restaurant "a"))) "aria-label=\"Undo the change to the vibe\">Undo</button>"
+      rendersNot (Active swiper { vibeNews = Just (TheyChanged (Revision 1)), wanted = wanted } (Swiping (restaurant "a"))) "aria-label=\"Undo the change to the vibe\">Undo</button>"
 
     it "shows one notice at a time, unsent swipes before the location warning" do
       renders (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"

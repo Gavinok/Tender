@@ -13,6 +13,7 @@ module Tender.Effects
   , toastSlide
   , firstHeartbeat
   , vibeNewsFor
+  , undoFor
   ) where
 
 import Prelude
@@ -125,6 +126,10 @@ toastSlide = Milliseconds 250.0
 -- | How long the news that the vibe changed stays up
 vibeNewsFor :: Milliseconds
 vibeNewsFor = Milliseconds 5000.0
+
+-- | How long the news of this person's own change stays up, with its Undo
+undoFor :: Milliseconds
+undoFor = Milliseconds 8000.0
 
 -- | Soon after the first search, so the server knows what the user was shown
 firstHeartbeat :: Milliseconds

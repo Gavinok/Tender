@@ -7,12 +7,12 @@ module Tender.App.Session
 import Prelude
 
 import Data.Array (cons, drop, elem, filter, head, length, null, snoc, uncons)
-import Data.Maybe (Maybe(..), isNothing, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
 import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
-import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, vibeNewsFor)
+import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, undoFor, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), cravingField, changed, editable, loadingDraft, Model(..), Screen(..), Searching(..), Sheet(..), Swiper, Wanted, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
+import Tender.Model (DraftStatus(..), Model(..), Screen(..), Searching(..), Sheet(..), Swiper, VibeNews(..), Wanted, changed, cravingField, editable, loadingDraft, newsRev, reloading, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
 import Tender.Types (Restaurant, Revision)
 import Tender.Vibe (Chip)
 
@@ -55,14 +55,14 @@ inSession swiper screen = case _ of
     _ -> unchanged []
   Widened found
     -- Searched with a vibe that has since changed: those places don't fit
-    | stale found -> Active swiper { searching = finished Widening } screen /\ []
+    | stale found -> Active swiper { searching = afterWidening } screen /\ []
     | otherwise ->
         let
           grown = swiper
             { upcoming = swiper.upcoming <> likedFirst found.othersLiked found.restaurants
             , othersLiked = found.othersLiked <> swiper.othersLiked
             , reach = { radius: found.radius, maxRadius: found.maxRadius }
-            , searching = finished Widening
+            , searching = afterWidening
             }
         in
           case screen of
@@ -71,7 +71,7 @@ inSession swiper screen = case _ of
   -- Someone changed the vibe. The card in front stays until it's swiped;
   -- the rest are from the new search, which leaves out ones already decided.
   Reloaded found
-    | stale found -> Active swiper { searching = finished Reloading } screen /\ []
+    | stale found -> Active swiper { searching = afterReloading } screen /\ []
     | otherwise ->
         let
           fresh = likedFirst found.othersLiked found.restaurants
@@ -82,21 +82,25 @@ inSession swiper screen = case _ of
             , othersLiked = found.othersLiked
             , wanted = wantedOf found
             , reach = { radius: found.radius, maxRadius: found.maxRadius }
-            , searching = finished Reloading
-            , vibeChanged = true
+            , searching = afterReloading
+            , vibeNews = Just news
             }
-          news = [ After vibeNewsFor (Session (VibeNewsSeen found.rev)) ]
+          -- This person's own change can be undone, so it stays up longer
+          news = case swiper.searching of
+            Just (Reloading (Just own)) | own.rev == found.rev -> YouChanged found.rev own.before
+            _ -> TheyChanged found.rev
+          heard = [ After (if isYours news then undoFor else vibeNewsFor) (Session (VibeNewsSeen found.rev)) ]
         in
           case screen of
-            Swiping _ -> Active next screen /\ news
-            Matched _ -> Active next screen /\ news
-            _ -> map (_ <> news) (advance next)
+            Swiping _ -> Active next screen /\ heard
+            Matched _ -> Active next screen /\ heard
+            _ -> map (_ <> heard) (advance next)
   -- The cards stay as they are; the revision wasn't taken, so the next
   -- heartbeat searches again
-  ReloadFailed -> Active swiper { searching = finished Reloading } screen /\ []
+  ReloadFailed -> Active swiper { searching = afterReloading } screen /\ []
   -- Left alone if the vibe changed again since
   VibeNewsSeen rev
-    | rev == swiper.wanted.rev -> Active swiper { vibeChanged = false } screen /\ []
+    | map newsRev swiper.vibeNews == Just rev -> Active swiper { vibeNews = Nothing } screen /\ []
     | otherwise -> unchanged []
   SearchFurther -> case screen of
     Swiping r | swiper.reach.radius < swiper.reach.maxRadius && isNothing swiper.searching ->
@@ -211,9 +215,9 @@ inSession swiper screen = case _ of
       -- Someone changed the vibe since the cards came: search with it,
       -- unless that search is already on its way
       changed = case heard of
-        Just h -> h.vibeRev > swiper.wanted.rev && swiper.searching /= Just Reloading
+        Just h -> h.vibeRev > swiper.wanted.rev && not (reloading swiper.searching)
         Nothing -> false
-      latest = if changed then next { searching = Just Reloading } else next
+      latest = if changed then next { searching = Just (Reloading Nothing) } else next
       searchAgain = guard changed [ SearchAgain swiper.user swiper.loc ]
     in
       case head new of
@@ -263,25 +267,47 @@ inSession swiper screen = case _ of
     _ -> unchanged []
   -- Changed: back to the cards, searching with it as everyone else will.
   -- With the search on its way, the next heartbeat doesn't start another.
+  -- Also the answer to an undo, which is a change like any other
   VibeApplied w
     | w.rev > swiper.wanted.rev ->
-        Active swiper { sheet = Nothing, searching = Just Reloading } screen /\ [ SearchAgain swiper.user swiper.loc ]
-    | otherwise -> Active swiper { sheet = Nothing } screen /\ []
-  -- The draft stays, so it can be tried again
+        Active swiper { sheet = closeEditor, searching = Just (Reloading (Just { rev: w.rev, before: swiper.wanted })) } screen
+          /\ [ SearchAgain swiper.user swiper.loc ]
+    | otherwise -> Active swiper { sheet = closeEditor } screen /\ []
+  -- In the editor the draft stays, so it can be tried again; an undo that
+  -- was refused says so over the cards
   VibeRefused why -> case swiper.sheet of
     Just (VibeEditor d) | d.status == Saving -> Active swiper { sheet = Just (VibeEditor d { status = Refused why }) } screen /\ []
-    _ -> unchanged []
+    _ ->
+      Active swiper { vibeNews = Just (UndoRefused swiper.wanted.rev why) } screen
+        /\ [ After vibeNewsFor (Session (VibeNewsSeen swiper.wanted.rev)) ]
   CancelEdit -> case swiper.sheet of
     Just (VibeEditor d) -> Active swiper { sheet = d.returnTo } screen /\ []
+    _ -> unchanged []
+  -- Only the latest change, and only once the cards are from it
+  UndoVibeChange -> case swiper.vibeNews of
+    Just (YouChanged rev before) | rev == swiper.wanted.rev && not (reloading swiper.searching) ->
+      Active swiper { vibeNews = Nothing } screen
+        /\ [ StoreWanted swiper.session { chips: map _.id before.vibe, craving: fromMaybe "" before.craving, ceiling: before.ceiling } ]
     _ -> unchanged []
   where
   unchanged effects = Active swiper screen /\ effects
 
+  afterWidening = case swiper.searching of
+    Just Widening -> Nothing
+    other -> other
+  afterReloading = case swiper.searching of
+    Just (Reloading _) -> Nothing
+    other -> other
+  closeEditor = case swiper.sheet of
+    Just (VibeEditor _) -> Nothing
+    other -> other
+  isYours = case _ of
+    YouChanged _ _ -> true
+    _ -> false
+
   -- A search reply from before the vibe last changed
   stale :: ∀ r. { rev :: Revision | r } -> Boolean
   stale found = found.rev < swiper.wanted.rev
-  -- That search is no longer on its way; another one still is
-  finished search = if swiper.searching == Just search then Nothing else swiper.searching
   -- Edits wait while the vibe loads or the change is on its way
   editing change = case swiper.sheet of
     Just (VibeEditor d) | editable d -> Active swiper { sheet = Just (VibeEditor (change d)) } screen /\ []

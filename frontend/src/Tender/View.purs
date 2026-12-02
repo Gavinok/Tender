@@ -4,7 +4,7 @@ import Prelude
 
 import Data.Array (elem, head, length)
 import Data.Foldable (fold, foldMap)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), isJust)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
@@ -15,7 +15,7 @@ import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
 import Tender.View.Lobby (LobbyMessages, lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
-import Tender.View.Notice (broughtBack, notice)
+import Tender.View.Notice (broughtBack, notice, vibeToast)
 import Tender.View.PlacePicker (PickerMessages, placePicker)
 import Tender.View.Presence (sessionButton, waitingOn)
 import Tender.View.Session (searchFurther, sessionSheet)
@@ -80,6 +80,7 @@ inSession swiper screen =
     , inFront swiper screen
     ]
       <> foldMap (\t -> [ HE.div_ [ toast t { open: Session ToggleMatches, dismiss: Session (HideToast t.match.id) } ] ]) swiper.toast
+      <> foldMap (\news -> [ HE.div_ [ vibeToast { belowAnother: isJust swiper.toast } swiper.wanted news ] ]) swiper.vibeNews
       <> foldMap (pure <<< openSheet swiper screen) swiper.sheet
 
 -- | The card and the buttons, the match, or what to do when there are none left
