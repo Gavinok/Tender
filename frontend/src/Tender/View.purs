@@ -92,6 +92,7 @@ inFront swiper screen = case screen of
       , waiting: waitingOn swiper.presence.people
       , ceiling: swiper.wanted.ceiling
       , undo: undoIn swiper screen
+      , changeVibe: Session EditVibe
       , further:
           if swiper.reach.radius < swiper.reach.maxRadius then
             Just { label: searchFurther swiper, search: Session SearchFurther }

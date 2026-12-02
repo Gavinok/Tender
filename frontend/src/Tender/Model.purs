@@ -111,8 +111,9 @@ data Sheet
 
 derive instance Eq Sheet
 derive instance Generic Sheet _
+-- | Written out in full, as a sheet can hold the sheet to go back to
 instance Show Sheet where
-  show = genericShow
+  show sheet = genericShow sheet
 
 -- | The vibe being changed while swiping, with the chips and prices on
 -- | offer, and the vibe it started from, so a change can be told apart
@@ -125,6 +126,8 @@ type Draft =
   , ceilings :: Array Int
   , was :: { chips :: Array String, craving :: Maybe String, ceiling :: Maybe Int }
   , status :: DraftStatus
+  -- | Where cancelling goes back to: the session sheet, or the cards
+  , returnTo :: Maybe Sheet
   }
 
 data DraftStatus
@@ -151,13 +154,14 @@ draftOf v =
   , ceilings: v.ceilings
   , was: { chips: v.chips, craving: v.craving, ceiling: v.ceiling }
   , status: Editing
+  , returnTo: Nothing
   }
 
 -- | The editor as it opens, from the vibe the cards came with, while the
 -- | group's vibe and what's on offer load
-loadingDraft :: Wanted -> Draft
-loadingDraft w =
-  (draftOf { chips: map _.id w.vibe, choices: [], locked: true, place: Nothing, craving: w.craving, ceiling: w.ceiling, ceilings: [] }) { status = Opening }
+loadingDraft :: Maybe Sheet -> Wanted -> Draft
+loadingDraft returnTo w =
+  (draftOf { chips: map _.id w.vibe, choices: [], locked: true, place: Nothing, craving: w.craving, ceiling: w.ceiling, ceilings: [] }) { status = Opening, returnTo = returnTo }
 
 -- | Whether the draft differs from the vibe it started from, chips in any order
 changed :: Draft -> Boolean

@@ -73,9 +73,16 @@ spec = do
       -- Off until something changes
       renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "disabled=\"disabled\" aria-busy=\"false\">"
       renders (Active swiper { sheet = Just (VibeEditor draft { craving = "sushi" }) } (Swiping (restaurant "a"))) "aria-busy=\"false\"><svg"
-      renders (Active swiper { sheet = Just (VibeEditor (loadingDraft swiper.wanted)) } (Swiping (restaurant "a"))) "Getting the group&#39;s vibe…"
+      renders (Active swiper { sheet = Just (VibeEditor (loadingDraft Nothing swiper.wanted)) } (Swiping (restaurant "a"))) "Getting the group&#39;s vibe…"
       renders (Active swiper { sheet = Just (VibeEditor draft { status = Saving }) } (Swiping (restaurant "a"))) "Changing…"
       renders (Active swiper { sheet = Just (VibeEditor draft { status = Refused "Too many changes" }) } (Swiping (restaurant "a"))) "Too many changes"
+
+    it "offers a different vibe when nothing is left, first once the search can't go further" do
+      -- Below searching further while that's possible
+      renders (Active swiper NoneLeft) "Search further (up to 10 km)"
+      renders (Active swiper NoneLeft) ">Change the vibe</button>"
+      -- The main action once it can't
+      renders (Active swiper { reach { radius = 50000.0 } } NoneLeft) "bg-brand-500 text-white shadow-pop hover:bg-brand-600\"><svg class=\"w-5 h-5\""
 
     it "says when someone changed the vibe" do
       renders (Active swiper { vibeChanged = true, wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 } } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. New cards from here on."

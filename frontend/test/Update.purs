@@ -62,11 +62,11 @@ spec = do
     it "opens the vibe editor at once, then fills it in with the group's vibe" do
       let
         withSheet = Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))
-        opening = loadingDraft swiper.wanted
+        opening = loadingDraft (Just SessionSheet) swiper.wanted
         editing d = Active swiper { sheet = Just (VibeEditor d) } (Swiping (restaurant "a"))
         vibe = lobbyAt.vibe { chips = [ "patio" ], ceilings = [ 20, 30 ] }
       step withSheet (Session EditVibe) `shouldEqual` Tuple (editing opening) [ LoadVibe (SessionId "s") ]
-      step (editing opening) (Session (VibeLoaded vibe)) `shouldEqual` Tuple (editing (draftOf vibe)) []
+      step (editing opening) (Session (VibeLoaded vibe)) `shouldEqual` Tuple (editing (draftOf vibe) { returnTo = Just SessionSheet }) []
       -- A failure says so, with a way to try again
       fst (step (editing opening) (Session (VibeLoadFailed "Couldn't reach the server")))
         `shouldEqual` editing opening { status = CouldNotOpen "Couldn't reach the server" }
@@ -74,6 +74,16 @@ spec = do
       fst (step withSheet (Session (VibeLoaded vibe))) `shouldEqual` withSheet
       -- Nothing can be changed until it's there
       fst (step (editing opening) (Session (EditChip "veggie"))) `shouldEqual` editing opening
+
+    it "opens the vibe editor from the out-of-restaurants screen too, and cancels back to it" do
+      let opening = loadingDraft Nothing swiper.wanted
+      step (Active swiper NoneLeft) (Session EditVibe)
+        `shouldEqual` Tuple (Active swiper { sheet = Just (VibeEditor opening) } NoneLeft) [ LoadVibe (SessionId "s") ]
+      fst (step (Active swiper { sheet = Just (VibeEditor opening) } NoneLeft) (Session CancelEdit))
+        `shouldEqual` Active swiper NoneLeft
+      -- Trying again after a failure keeps where it came from
+      fst (step (Active swiper { sheet = Just (VibeEditor opening { status = CouldNotOpen "x" }) } NoneLeft) (Session EditVibe))
+        `shouldEqual` Active swiper { sheet = Just (VibeEditor opening) } NoneLeft
 
     it "sends only a change, once" do
       let
@@ -108,7 +118,7 @@ spec = do
         `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
 
     it "keeps the draft and says why when the change is refused, and cancels back to the sheet" do
-      let draft = (draftOf lobbyAt.vibe) { craving = "tacos", status = Saving }
+      let draft = (draftOf lobbyAt.vibe) { craving = "tacos", status = Saving, returnTo = Just SessionSheet }
       fst (step (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) (Session (VibeRefused "Too many changes")))
         `shouldEqual` Active swiper { sheet = Just (VibeEditor draft { status = Refused "Too many changes" }) } (Swiping (restaurant "a"))
       fst (step (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) (KeyPressed "Escape"))

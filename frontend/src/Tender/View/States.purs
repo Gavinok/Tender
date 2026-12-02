@@ -79,8 +79,8 @@ details r = case r.rating, r.price of
           <> foldMap (\p -> [ HE.span_ [ HE.text p ] ]) r.price
       )
 
-outOfRestaurants :: ∀ a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int, undo :: Maybe a } -> Html a
-outOfRestaurants matches { startOver, waiting, further, ceiling, undo } =
+outOfRestaurants :: ∀ a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int, undo :: Maybe a, changeVibe :: a } -> Html a
+outOfRestaurants matches { startOver, waiting, further, ceiling, undo, changeVibe } =
   HE.div [ HA.class' "flex flex-1 flex-col items-center justify-center gap-5 text-center" ]
     [ badge Utensils "bg-brand-100 text-brand-500"
     , HE.h1 [ HA.class' "text-3xl font-display" ] [ HE.text "That's everything nearby" ]
@@ -96,6 +96,9 @@ outOfRestaurants matches { startOver, waiting, further, ceiling, undo } =
           ]
     , HE.div [ HA.class' "flex flex-col items-center gap-3" ]
         ( foldMap (\f -> [ button Primary (Just MapPin) f.label f.search ]) further
+            -- Nothing left often means nothing fits: a different vibe may
+            -- help, and once the search can't go further it's the best bet
+            <> [ button (maybe Primary (const Secondary) further) (Just Refresh) "Change the vibe" changeVibe ]
             -- Swiping the last card away by accident shouldn't end the session
             <> foldMap (\u -> [ button Secondary (Just UndoArrow) "Undo last swipe" u ]) undo
             <> [ button Secondary (Just Plus) "Start a new session" startOver ]

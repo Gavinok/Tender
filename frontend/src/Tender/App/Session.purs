@@ -234,10 +234,18 @@ inSession swiper screen = case _ of
   DismissWarning -> Active swiper { warningDismissed = true } screen /\ []
   -- Changing the vibe for everyone: the editor opens at once, and fills in
   -- with the group's vibe as it is now and what's on offer
-  EditVibe -> Active swiper { sheet = Just (VibeEditor (loadingDraft swiper.wanted)) } screen /\ [ LoadVibe swiper.session ]
+  -- From the session sheet or the out-of-restaurants screen; trying again
+  -- after a failure keeps where it came from
+  EditVibe ->
+    let
+      from = case swiper.sheet of
+        Just (VibeEditor d) -> d.returnTo
+        other -> other
+    in
+      Active swiper { sheet = Just (VibeEditor (loadingDraft from swiper.wanted)) } screen /\ [ LoadVibe swiper.session ]
   -- Late, once the editor it was asked for is gone: nothing to fill in
   VibeLoaded v -> case swiper.sheet of
-    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor (draftOf v)) } screen /\ []
+    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor (draftOf v) { returnTo = d.returnTo }) } screen /\ []
     _ -> unchanged []
   VibeLoadFailed why -> case swiper.sheet of
     Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor d { status = CouldNotOpen why }) } screen /\ []
@@ -264,7 +272,7 @@ inSession swiper screen = case _ of
     Just (VibeEditor d) | d.status == Saving -> Active swiper { sheet = Just (VibeEditor d { status = Refused why }) } screen /\ []
     _ -> unchanged []
   CancelEdit -> case swiper.sheet of
-    Just (VibeEditor _) -> Active swiper { sheet = Just SessionSheet } screen /\ []
+    Just (VibeEditor d) -> Active swiper { sheet = d.returnTo } screen /\ []
     _ -> unchanged []
   where
   unchanged effects = Active swiper screen /\ effects
