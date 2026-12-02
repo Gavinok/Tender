@@ -84,6 +84,14 @@ spec = do
       -- The main action once it can't
       renders (Active swiper { reach { radius = 50000.0 } } NoneLeft) "bg-brand-500 text-white shadow-pop hover:bg-brand-600\"><svg class=\"w-5 h-5\""
 
+    it "says how many changes the group has left, and stops at none" do
+      let editing left = Active swiper { sheet = Just (VibeEditor (draftOf lobbyAt.vibe) { craving = "sushi" }), changesLeft = left } (Swiping (restaurant "a"))
+      renders (editing (Just 2)) "2 changes left this hour"
+      renders (editing (Just 1)) "1 change left this hour"
+      renders (editing (Just 0)) "The group has used this hour&#39;s changes. Try again later."
+      renders (editing (Just 0)) "disabled=\"disabled\" aria-busy=\"false\">"
+      rendersNot (editing Nothing) "left this hour"
+
     it "says when someone changed the vibe" do
       let wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 }
       renders (Active swiper { vibeNews = Just (TheyChanged (Revision 1)), wanted = wanted } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. Cards after this one fit it."

@@ -207,7 +207,7 @@ inSession swiper screen = case _ of
   HeardBack heard ->
     let
       -- The backend says when to come back; after a failure, the last it said
-      withPeople = maybe swiper (\h -> swiper { presence { people = h.people, heartbeatIn = h.next } }) heard
+      withPeople = maybe swiper (\h -> swiper { presence { people = h.people, heartbeatIn = h.next }, changesLeft = Just h.vibeChangesLeft }) heard
       { new, swiper: next } = case screen, heard of
         NoneLeft, Just h -> newMatches h.matches withPeople
         _, _ -> { new: [], swiper: withPeople }

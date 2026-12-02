@@ -118,4 +118,4 @@ openSheet swiper screen = case _, screen of
   SessionSheet, _ -> sessionSheet swiper
   DetailsSheet, Swiping r -> detailsSheet swiper.wanted.vibe (Session ToggleDetails) r
   DetailsSheet, _ -> HE.text ""
-  VibeEditor draft, _ -> vibeEditor draft
+  VibeEditor draft, _ -> vibeEditor swiper.changesLeft draft

@@ -101,6 +101,7 @@ const answers = [
       matches: [],
       next: AN_HOUR,
       vibeRev: 0,
+      vibeChangesLeft: 3,
       people: [
         { you: true, status: "swiping", swiped: 3, left: 17 },
         { you: false, status: "swiping", swiped: 8, left: 12 },

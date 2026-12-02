@@ -66,7 +66,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Db
 import Fetch (FetchError)
-import Limits (Counter, Limit (..), Recent, newCounter, newRecent, remember, seenRecently, trySpend)
+import Limits (Counter, Limit (..), Recent, newCounter, newRecent, remaining, remember, seenRecently, trySpend)
 import Log (LogFormat (..), Logger, Severity (..), newLogger)
 import OpenStreetMap (openStreetMap)
 import Places
@@ -362,9 +362,10 @@ app env = do
                 unless ok $ errorResponse status429 "Too many heartbeats" >> finish
                 liftIO $ seenNow (envPresence env) uid
                 (members, matches, rev) <- liftIO $ db $ \c -> (,,) <$> sessionMembers c (U.session u) <*> matchesFor c u <*> vibeRev c (U.session u)
+                changesLeft <- liftIO $ remaining (vibeChangesPerSession (envLimits env)) (U.sessionIdText (U.session u))
                 (now, seenBy) <- liftIO $ lookupAll (envPresence env)
                 let everyone = people now uid members seenBy
-                json (PresenceResponse everyone matches (nextHeartbeatFor everyone) rev)
+                json (PresenceResponse everyone matches (nextHeartbeatFor everyone) rev changesLeft)
 
     -- The session's vibe chips, and whether swiping has started and locked them
     get "/api/vibe/:session" $ do

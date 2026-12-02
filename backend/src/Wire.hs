@@ -163,10 +163,12 @@ data PresenceResponse = PresenceResponse
     -- ^ Seconds until the next heartbeat
     , prVibeRev :: Revision
     -- ^ How many times the vibe has changed while swiping; a newer one means search again
+    , prVibeChangesLeft :: Int
+    -- ^ How many more times the session can change the vibe this hour
     }
 
 instance ToJSON PresenceResponse where
-    toJSON r = object ["people" .= prPeople r, "matches" .= prMatches r, "next" .= prNext r, "vibeRev" .= prVibeRev r]
+    toJSON r = object ["people" .= prPeople r, "matches" .= prMatches r, "next" .= prNext r, "vibeRev" .= prVibeRev r, "vibeChangesLeft" .= prVibeChangesLeft r]
 
 {- | GET and POST /api/vibe/:session and POST /api/place/:session: the
 lobby's shared choices, and whether someone has started swiping and

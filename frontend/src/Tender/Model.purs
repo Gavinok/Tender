@@ -69,6 +69,9 @@ type Swiper =
   -- | session's location
   , loc :: Maybe Loc
   , wanted :: Wanted
+  -- | How many more times the group can change the vibe this hour, once a
+  -- | heartbeat has said
+  , changesLeft :: Maybe Int
   , reach :: Reach
   -- The cards
   -- | Restaurants still to show, fetched once when swiping starts
@@ -450,6 +453,7 @@ newSwiper session user loc =
   , user
   , loc
   , wanted: { vibe: [], craving: Nothing, ceiling: Nothing, rev: Revision 0 }
+  , changesLeft: Nothing
   , reach: { radius: 0.0, maxRadius: 0.0 }
   , searching: Nothing
   , upcoming: []

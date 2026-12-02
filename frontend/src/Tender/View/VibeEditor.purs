@@ -16,8 +16,8 @@ import Tender.View.Button (Variant(..), actionButton, button)
 import Tender.View.Icon (Icon(..), icon)
 import Tender.View.Sheet (sheet)
 
-vibeEditor :: Draft -> Html Message
-vibeEditor draft =
+vibeEditor :: Maybe Int -> Draft -> Html Message
+vibeEditor changesLeft draft =
   sheet { title: "Change the vibe", close: Session CancelEdit }
     [ HE.div [ HA.class' "flex flex-col gap-4" ]
         ( [ HE.p [ HA.class' "text-sm text-ink/70" ]
@@ -104,10 +104,17 @@ vibeEditor draft =
           { variant: Primary
           , icon: Just Check
           , label: if draft.status == Saving then "Changing…" else "Change for everyone"
-          , enabled: editable draft && changed draft
+          , enabled: editable draft && changed draft && changesLeft /= Just 0
           , busy: draft.status == Saving
           }
           (Session ApplyVibe)
+      -- Each change sends everyone searching, so the group gets a few an
+      -- hour; better to know before trying than to be refused
+      , case changesLeft of
+          Just 0 -> HE.p [ HA.class' "text-center text-sm font-bold" ] [ HE.text "The group has used this hour's changes. Try again later." ]
+          Just 1 -> HE.p [ HA.class' "text-center text-sm text-ink/70" ] [ HE.text "1 change left this hour" ]
+          Just n -> HE.p [ HA.class' "text-center text-sm text-ink/70" ] [ HE.text (show n <> " changes left this hour") ]
+          Nothing -> HE.text ""
       ]
   heading id text = HE.h3 [ HA.id id, HA.class' "font-display text-lg" ] [ HE.text text ]
   -- 44px tall to tap; a chosen one is filled and ticked, not told apart by

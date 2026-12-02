@@ -57,6 +57,7 @@ spec = describe "contract with the backend" do
       map _.status r.people `shouldEqual` [ Status.Swiping, Status.Done, Status.Away ]
       r.next `shouldEqual` 10
       r.vibeRev `shouldEqual` Revision 2
+      r.vibeChangesLeft `shouldEqual` 1
     decodes "lobby-response" \(lobbies :: Array Vibe) -> do
       map (map _.name <<< _.place) lobbies `shouldEqual` [ Nothing, Just "Fernwood" ]
       -- The chips come from the backend, labels and all

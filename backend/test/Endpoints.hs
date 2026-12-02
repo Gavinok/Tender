@@ -179,6 +179,8 @@ spec = do
                 _ <- search u
                 _ <- want s ["veggie"] "" Nothing
                 heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeRev\":1"}
+                -- And how many more changes the session has this hour
+                heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeChangesLeft\":2"}
                 search u `shouldRespondWith` 200{matchBody = says "\"rev\":1"}
             it "leaves the vibe to the lobby until someone starts swiping" $ do
                 (s, _) <- joined
@@ -282,17 +284,17 @@ spec = do
                 (s, a) <- joined
                 b <- unquote . simpleBody <$> get ("/api/addtosession/" <> encodeText s)
                 _ <- search a
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 0 (Just 2), Person False Away 0 Nothing] [] 10 (Revision 0)
-                heartbeat b `respondsWith` PresenceResponse [Person False Swiping 0 (Just 2), Person True Swiping 0 Nothing] [] 10 (Revision 0)
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 0 (Just 2), Person False Away 0 Nothing] [] 10 (Revision 0) 3
+                heartbeat b `respondsWith` PresenceResponse [Person False Swiping 0 (Just 2), Person True Swiping 0 Nothing] [] 10 (Revision 0) 3
             it "counts decisions and says when someone is done" $ do
                 (_, a) <- joined
                 _ <- search a
                 let decide r = postJSON "/api/decision" (encode (object ["user" .= a, "restaurant" .= (r :: Text), "liked" .= False]))
                 _ <- decide "p1"
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 (Just 1)] [] 10 (Revision 0)
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 (Just 1)] [] 10 (Revision 0) 3
                 _ <- decide "p2"
                 -- Done, so sooner: waiting to hear about matches
-                heartbeat a `respondsWith` PresenceResponse [Person True Done 2 (Just 0)] [] 5 (Revision 0)
+                heartbeat a `respondsWith` PresenceResponse [Person True Done 2 (Just 0)] [] 5 (Revision 0) 3
             it "brings matches others completed" $ do
                 s <- newSession
                 let path = "/api/addtosession/" <> encodeText s
@@ -301,7 +303,7 @@ spec = do
                 let decide u r = postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= (r :: Text), "liked" .= True]))
                 _ <- decide a "p1"
                 _ <- decide b "p1"
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 Nothing, Person False Swiping 1 Nothing] [p1] 10 (Revision 0)
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 Nothing, Person False Swiping 1 Nothing] [p1] 10 (Revision 0) 3
             it "doesn't know users who never joined" $
                 heartbeat ("00000000-0000-0000-0000-000000000000" :: Text) `shouldRespondWith` 404
             it "limits heartbeats per user" $ do

@@ -92,7 +92,8 @@ type UndoResponse = { undone :: Boolean, matches :: Array RestaurantId, othersLi
 
 -- | `next`: seconds until the next heartbeat. `vibeRev`: how many times the
 -- | vibe has changed while swiping; newer than the search's means search again.
-type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int, vibeRev :: Revision }
+-- | `vibeChangesLeft`: how many more times it can change this hour.
+type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int, vibeRev :: Revision, vibeChangesLeft :: Int }
 
 -- | The vibe as changed while swiping, and its new revision
 type WantedResponse = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision }
