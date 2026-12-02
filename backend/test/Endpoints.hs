@@ -180,6 +180,10 @@ spec = do
                 _ <- want s ["veggie"] "" Nothing
                 heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeRev\":1"}
                 search u `shouldRespondWith` 200{matchBody = says "\"rev\":1"}
+            it "leaves the vibe to the lobby until someone starts swiping" $ do
+                (s, _) <- joined
+                want s ["patio"] "" Nothing `shouldRespondWith` 409
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing Nothing Nothing
             it "refuses chips and prices that aren't on offer" $ do
                 s <- newSession
                 want s ["nope"] "" Nothing `shouldRespondWith` 400
@@ -193,10 +197,12 @@ spec = do
                 -- And it didn't use up one of the session's changes
                 mapM_ (\_ -> want s ["patio"] "tacos" (Just 30) `shouldRespondWith` 200) [1 .. 5 :: Int]
             it "replies with the vibe as stored, without repeated chips" $ do
-                s <- newSession
+                (s, u) <- joined
+                _ <- search u
                 want s ["veggie", "patio", "veggie"] "" Nothing `respondsWith` WantedResponse [Veggie, Patio] Nothing Nothing 1
             it "lets a session change it three times an hour" $ do
-                s <- newSession
+                (s, u) <- joined
+                _ <- search u
                 forM_ ["patio", "veggie", "drinks"] $ \c -> want s [c] "" Nothing `shouldRespondWith` 200
                 want s ["brunch"] "" Nothing `shouldRespondWith` 429
 

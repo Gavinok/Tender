@@ -260,12 +260,13 @@ numberSetting name def = do
         Just v -> maybe (die (name ++ " should be a whole number, not " ++ show v)) pure (readMaybe v)
 
 -- | Messages the frontend shows as they are, named so the tests check the same words
-visitorLimitReached, siteLimitReached, sessionFull, noLocationYet, vibeChangedTooOften :: Text
+visitorLimitReached, siteLimitReached, sessionFull, noLocationYet, vibeChangedTooOften, notSwipingYet :: Text
 visitorLimitReached = "You've hit Tender's limit for now. Try again in an hour."
 siteLimitReached = "Tender has hit its daily limit. Try again tomorrow."
 sessionFull = "This session is full"
 noLocationYet = "Nobody else in this session has shared their location yet."
 vibeChangedTooOften = "The vibe has changed a lot lately. Try again in a while."
+notSwipingYet = "Nobody has started swiping yet, so the vibe is still open in the lobby."
 
 -- | Respond with an error status and a message the frontend can show
 errorResponse :: Status -> Text -> ActionM ()
@@ -409,6 +410,9 @@ app env = do
             (_, _, Left why, _) -> errorResponse status400 why
             (_, _, _, Nothing) -> errorResponse status400 "Not a price on offer"
             (Just s, Just chips, Right wanted, Just most) -> do
+                -- Before anyone swipes, the lobby's own setters change it
+                (_, started) <- liftIO $ db (`getVibe` s)
+                unless started $ errorResponse status409 notSwipingYet >> finish
                 -- The same vibe again costs nothing: it doesn't count as a
                 -- change, so nobody searches again
                 now@(Wanted nowChips nowCraving nowCeiling nowRev) <- liftIO $ db $ \c -> currentWanted c s
