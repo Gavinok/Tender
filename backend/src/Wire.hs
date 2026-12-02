@@ -29,7 +29,7 @@ import GHC.Generics (Generic)
 import Presence (Person)
 import Restaurant (Loc, Restaurant, RestaurantId)
 import User qualified as U
-import Vibe (Ceiling, Chip, Place, allChips, ceilings, chipId)
+import Vibe (Ceiling, Chip, Place, Revision, allChips, ceilings, chipId)
 
 -- | POST /api/restaurants
 data RestaurantsRequest = RestaurantsRequest
@@ -116,7 +116,7 @@ data RestaurantsResponse = RestaurantsResponse
     , rrCeiling :: Maybe Ceiling
     , rrRadius :: Double
     , rrMaxRadius :: Double
-    , rrRev :: Int
+    , rrRev :: Revision
     -- ^ How many times the vibe has changed while swiping, as of this search
     }
 
@@ -161,7 +161,7 @@ data PresenceResponse = PresenceResponse
     , prMatches :: [RestaurantId]
     , prNext :: Int
     -- ^ Seconds until the next heartbeat
-    , prVibeRev :: Int
+    , prVibeRev :: Revision
     -- ^ How many times the vibe has changed while swiping; a newer one means search again
     }
 
@@ -205,7 +205,7 @@ data WantedResponse = WantedResponse
     { wrVibe :: [Chip]
     , wrCraving :: Maybe Text
     , wrCeiling :: Maybe Ceiling
-    , wrRev :: Int
+    , wrRev :: Revision
     }
 
 instance ToJSON WantedResponse where

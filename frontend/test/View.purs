@@ -11,7 +11,7 @@ import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..), SessionMessage(..))
 import Tender.Model (DraftStatus(..), draftOf, loadingDraft, LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
-import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
+import Tender.Types (RestaurantId(..), Revision(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
 import Test.Fixtures (bare, blankPicker, decided, friend, kelowna, kelownaPlace, lobbyAt, matchedOn, me, nope, patio, veggie, restaurant, step, swiper, yes)
@@ -78,7 +78,7 @@ spec = do
       renders (Active swiper { sheet = Just (VibeEditor draft { status = Refused "Too many changes" }) } (Swiping (restaurant "a"))) "Too many changes"
 
     it "says when someone changed the vibe" do
-      renders (Active swiper { vibeChanged = true, wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: 1 } } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. New cards from here on."
+      renders (Active swiper { vibeChanged = true, wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 } } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. New cards from here on."
       renders (Active swiper { vibeChanged = true } (Swiping (restaurant "a"))) "The vibe changed: anything goes."
 
     it "shows one notice at a time, unsent swipes before the location warning" do

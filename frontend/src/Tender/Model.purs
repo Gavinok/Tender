@@ -54,7 +54,7 @@ import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Show.Generic (genericShow)
 import Data.String (trim)
-import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, SessionId, Url, UserId)
+import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, Revision(..), SessionId, Url, UserId)
 import Tender.Vibe (Chip, Vibe)
 
 -- | What we know once the user has joined a session
@@ -201,7 +201,7 @@ type Presence = { people :: Array Person, heartbeatIn :: Int }
 -- | What the group asked for, as the last search used it: the vibe chips,
 -- | the craving typed, and the most a meal can cost a person in dollars.
 -- | `rev` counts changes made while swiping; a newer one means search again.
-type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Int }
+type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision }
 
 -- | The searches that run while swiping
 data Searching
@@ -409,7 +409,7 @@ newSwiper session user loc =
   { session
   , user
   , loc
-  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing, rev: 0 }
+  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing, rev: Revision 0 }
   , reach: { radius: 0.0, maxRadius: 0.0 }
   , searching: Nothing
   , upcoming: []

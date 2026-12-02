@@ -41,7 +41,7 @@ import Effect.Aff (Aff, Error, attempt, message)
 import Effect.Class (liftEffect)
 import Fetch (Method(..), Response, fetch)
 import Tender.Browser (backendUrl, encodeQuery)
-import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, SessionId(..), UserId(..))
+import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, Revision, SessionId(..), UserId(..))
 import Tender.Vibe (Chip, Vibe)
 import Yoga.JSON (class ReadForeign, class WriteForeign)
 import Yoga.JSON as JSON
@@ -81,7 +81,7 @@ type RestaurantsResponse =
   , radius :: Number
   , maxRadius :: Number
   -- | How many times the vibe has changed while swiping, as of this search
-  , rev :: Int
+  , rev :: Revision
   }
 
 -- | `people`: everyone in the session, so progress shows on each swipe
@@ -92,10 +92,10 @@ type UndoResponse = { undone :: Boolean, matches :: Array RestaurantId, othersLi
 
 -- | `next`: seconds until the next heartbeat. `vibeRev`: how many times the
 -- | vibe has changed while swiping; newer than the search's means search again.
-type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int, vibeRev :: Int }
+type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int, vibeRev :: Revision }
 
 -- | The vibe as changed while swiping, and its new revision
-type WantedResponse = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Int }
+type WantedResponse = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision }
 
 type ErrorResponse = { error :: String }
 

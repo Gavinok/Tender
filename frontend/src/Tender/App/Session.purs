@@ -13,7 +13,7 @@ import Data.Tuple.Nested ((/\))
 import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
 import Tender.Model (DraftStatus(..), cravingField, changed, editable, loadingDraft, Model(..), Screen(..), Searching(..), Sheet(..), Swiper, Wanted, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
-import Tender.Types (Restaurant)
+import Tender.Types (Restaurant, Revision)
 import Tender.Vibe (Chip)
 
 -- | Fly the card in front off to its side and send the decision on it
@@ -25,7 +25,7 @@ swipeCard swiper r liked =
     Active swiper { outbox { waiting = true } } (Swiping r) /\ [ SendSwipe swiper.user decision ]
 
 -- | What the group asked for, as a search or a change of vibe reports it
-wantedOf :: ∀ r. { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Int | r } -> Wanted
+wantedOf :: ∀ r. { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision | r } -> Wanted
 wantedOf { vibe, craving, ceiling, rev } = { vibe, craving, ceiling, rev }
 
 -- | Show the next restaurant, or say there are none left
@@ -270,7 +270,7 @@ inSession swiper screen = case _ of
   unchanged effects = Active swiper screen /\ effects
 
   -- A search reply from before the vibe last changed
-  stale :: ∀ r. { rev :: Int | r } -> Boolean
+  stale :: ∀ r. { rev :: Revision | r } -> Boolean
   stale found = found.rev < swiper.wanted.rev
   -- That search is no longer on its way; another one still is
   finished search = if swiper.searching == Just search then Nothing else swiper.searching

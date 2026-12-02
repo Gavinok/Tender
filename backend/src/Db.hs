@@ -29,7 +29,7 @@ import Database.SQLite.Simple (
 import GHC.Generics (Generic)
 import Restaurant (Loc (..), RestaurantId)
 import User qualified as U
-import Vibe (Ceiling, Chip, Place (..), ceilingDollars, ceilingOf, chipFromId, chipId, defaultRadius, maxRadius)
+import Vibe (Ceiling, Chip, Place (..), Revision (..), ceilingDollars, ceilingOf, chipFromId, chipId, defaultRadius, maxRadius)
 
 openDb :: FilePath -> IO Connection
 openDb path = do
@@ -236,15 +236,15 @@ setCeiling conn s most = withImmediateTransaction conn $ do
 {- | How many times the vibe has changed while swiping. Everyone's search
 uses the vibe as it is, so when this goes up each person searches again.
 -}
-vibeRev :: Connection -> U.SessionId -> IO Int
+vibeRev :: Connection -> U.SessionId -> IO Revision
 vibeRev conn s = do
     found <- query conn "SELECT rev FROM session_vibes WHERE session = ?" (Only s)
     pure $ case found of
         [Only r] -> r
-        _ -> 0
+        _ -> Revision 0
 
 -- | The session's vibe as stored: chips, craving, price ceiling and revision
-data Wanted = Wanted [Chip] (Maybe Text) (Maybe Ceiling) Int
+data Wanted = Wanted [Chip] (Maybe Text) (Maybe Ceiling) Revision
     deriving stock (Eq, Show)
 
 -- | Whether these chips, craving and ceiling are the vibe already stored, in any chip order

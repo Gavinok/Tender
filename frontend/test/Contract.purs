@@ -25,7 +25,7 @@ import Effect.Class (liftEffect)
 import Effect.Exception (error)
 import Foreign (Foreign)
 import Tender.Api (CeilingRequest, DecisionRequest, DecisionResponse, ErrorResponse, PlaceRequest, PresenceRequest, PresenceResponse, RestaurantsRequest, RestaurantsResponse, UndoRequest, UndoResponse, VibeRequest, WantedRequest, WantedResponse)
-import Tender.Types (Found, RestaurantId(..), SessionId, UserId(..))
+import Tender.Types (Found, RestaurantId(..), Revision(..), SessionId, UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.Vibe (Vibe)
 import Test.Spec (Spec, describe, it)
@@ -45,7 +45,7 @@ spec = describe "contract with the backend" do
     decodes "restaurants-response" \(r :: RestaurantsResponse) -> do
       map _.id r.restaurants `shouldEqual` [ RestaurantId "ChIJ1", RestaurantId "osm:node/1" ]
       map _.price r.restaurants `shouldEqual` [ Just "$20–30", Nothing ]
-      r.rev `shouldEqual` 2
+      r.rev `shouldEqual` Revision 2
     decodes "decision-response" \(r :: DecisionResponse) -> do
       r.matches `shouldEqual` [ RestaurantId "ChIJ1" ]
       map _.status r.people `shouldEqual` [ Status.Swiping, Status.Done, Status.Away ]
@@ -56,7 +56,7 @@ spec = describe "contract with the backend" do
     decodes "presence-response" \(r :: PresenceResponse) -> do
       map _.status r.people `shouldEqual` [ Status.Swiping, Status.Done, Status.Away ]
       r.next `shouldEqual` 10
-      r.vibeRev `shouldEqual` 2
+      r.vibeRev `shouldEqual` Revision 2
     decodes "lobby-response" \(lobbies :: Array Vibe) -> do
       map (map _.name <<< _.place) lobbies `shouldEqual` [ Nothing, Just "Fernwood" ]
       -- The chips come from the backend, labels and all
@@ -70,7 +70,7 @@ spec = describe "contract with the backend" do
     decodes "wanted-response" \(w :: WantedResponse) -> do
       map _.id w.vibe `shouldEqual` [ "patio" ]
       [ w.craving, show <$> w.ceiling ] `shouldEqual` [ Just "ramen", Just "30" ]
-      w.rev `shouldEqual` 2
+      w.rev `shouldEqual` Revision 2
     decodes "error-response" \(e :: ErrorResponse) ->
       e.error `shouldEqual` "Unknown user"
 

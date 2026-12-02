@@ -17,7 +17,7 @@ import Data.Show.Generic (genericShow)
 import Tender.Api (DecisionResponse, PresenceResponse, RestaurantsResponse, UndoResponse, WantedResponse)
 import Tender.Browser (LocationProblem)
 import Tender.Model (Decision, Swipe)
-import Tender.Types (ErrorMessage, Found, Loc, RestaurantId, SessionId, Url, UserId)
+import Tender.Types (ErrorMessage, Found, Loc, RestaurantId, Revision, SessionId, Url, UserId)
 import Tender.Vibe (Vibe)
 
 -- | Everything `update` reacts to. The messages for one area are their own
@@ -100,7 +100,7 @@ data SessionMessage
   -- | heartbeat tries again.
   | ReloadFailed
   -- | Stop pointing out the change to the vibe with this revision
-  | VibeNewsSeen Int
+  | VibeNewsSeen Revision
   | SearchFurther
   | NextPhoto
   | PreviousPhoto
