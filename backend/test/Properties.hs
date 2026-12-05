@@ -13,7 +13,8 @@ import Test.QuickCheck
 import Data.Set qualified as Set
 import Data.UUID qualified as UUID
 import Fixtures
-import Limits (Limit (..), Usage, spend)
+import Limits (Limit (..), Usage, charge, spend)
+import Limits qualified
 import Places (inRing, isPhotoName)
 import Presence (Activity (..), Deal (..), Person (..), Seen (..), activity, awayAfter, cardsLeft, dealt, nextHeartbeat, nextHeartbeatFor, seen)
 import Restaurant
@@ -31,6 +32,16 @@ spec = do
                          in (t', usage', ok && all ((<= limitMax limit) . snd) usage')
                     (_, _, fine) = foldl' step (start, Map.empty :: Usage, True) events
                  in fine
+
+    describe "charge" $
+        prop "counts what was already spent, even past the limit" $
+            forAll (chooseInt (0, 30)) $ \cost ->
+                let limit = Limit 1800 10
+                    usage = charge limit start "k" cost Map.empty
+                 in conjoin
+                        [ Limits.left limit start "k" usage === max 0 (10 - cost)
+                        , fst (spend limit start "k" 1 usage) === (cost < 10)
+                        ]
 
     describe "presence" $ do
         prop "is away when not heard from within awayAfter, and only then" $

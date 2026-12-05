@@ -67,7 +67,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Db
 import Fetch (FetchError)
-import Limits (Counter, Limit (..), Recent, newCounter, newRecent, remaining, remember, seenRecently, trySpend)
+import Limits (Counter, Limit (..), Recent, chargeNow, newCounter, newRecent, remaining, remember, seenRecently, trySpend)
 import Log (LogFormat (..), Logger, Severity (..), newLogger)
 import OpenStreetMap (openStreetMap)
 import Places
@@ -517,8 +517,10 @@ app env = do
                     Nothing -> errorResponse status502 "Couldn't get restaurants from any source"
                     Just (Searched rs pages next) -> do
                         liftIO $ do
-                            _ <- trySpend (searchesPerVisitor limits) visitor pages
-                            _ <- trySpend (searchesToday limits) "site" pages
+                            -- Already made, so counted even if another request
+                            -- used up what was left meanwhile
+                            chargeNow (searchesPerVisitor limits) visitor pages
+                            chargeNow (searchesToday limits) "site" pages
                             atomicModifyIORef' (envMore env) (\m -> (Map.alter (const (Carry rev radius <$> next)) uid m, ()))
                         liftIO $ remember (recentPlaces (envLimits env)) (map R.restaurantId rs)
                         others <- liftIO $ db $ \c -> othersLiked c u
