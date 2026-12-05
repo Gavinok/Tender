@@ -4,6 +4,7 @@ module Tender.View.Button
   , actionButton
   , linkButton
   , iconButton
+  , sideButton
   ) where
 
 import Prelude
@@ -64,6 +65,21 @@ linkButton v i label url =
     , HA.rel "noopener"
     ]
     (content i label)
+
+-- | A small square button beside a wide one, as tall as it, for something
+-- | secondary such as undo. Off while what it started is on its way, when
+-- | the icon turns so the tap is seen to have done something.
+sideButton :: ∀ a. { icon :: Icon, label :: String, busy :: Boolean } -> a -> Html a
+sideButton r msg =
+  HE.button
+    [ HA.class' "inline-flex w-14 shrink-0 items-center justify-center rounded-xl border-[3px] border-ink bg-white text-ink shadow-pop transition hover:bg-brand-50 active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+    , HA.onClick msg
+    , HA.disabled r.busy
+    , HA.title r.label
+    , HA.createAttribute "aria-label" r.label
+    , HA.createAttribute "aria-busy" (if r.busy then "true" else "false")
+    ]
+    [ icon r.icon (if r.busy then "h-6 w-6 motion-safe:animate-spin" else "h-6 w-6") ]
 
 -- | Large square icon button, e.g. like and nope
 iconButton :: ∀ a. { label :: String, icon :: Icon, classes :: String } -> a -> Html a

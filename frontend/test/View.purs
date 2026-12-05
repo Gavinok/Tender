@@ -142,8 +142,10 @@ spec = do
       renders (Active swiper { history = [ yes "a" ] } (Swiping (restaurant "b"))) "aria-label=\"Undo like on a\""
       renders (Active swiper { history = [ matchedOn "a" ] } (Swiping (restaurant "b"))) "disabled=\"disabled\" aria-label=\"Can&#39;t undo a match on a\""
     it "offers undo when out of restaurants" do
-      renders (Active swiper { history = [ nope "a" ] } NoneLeft) "Undo last swipe"
+      renders (Active swiper { history = [ nope "a" ] } NoneLeft) "aria-label=\"Undo last swipe\""
       rendersNot (Active swiper NoneLeft) "Undo last swipe"
+      -- Beside the vibe, in the same row, rather than another button below
+      renders (Active swiper { history = [ nope "a" ] } NoneLeft) "Change the vibe</button><button class=\"inline-flex w-14"
     it "waits for more nearby before saying they've run out, and only then offers to go further" do
       rendersNot (Active swiper { searching = Just GettingMore, reach { more = true } } NoneLeft) "That&#39;s everything nearby"
       renders (Active swiper { searching = Just GettingMore, reach { more = true } } NoneLeft) "Loading"
@@ -151,8 +153,9 @@ spec = do
       renders (Active swiper NoneLeft) "Search further"
     it "keeps undo in place, busy, while it's on its way when out of restaurants" do
       let undoing = Active swiper { history = [ nope "a" ], outbox { waiting = true } } NoneLeft
-      renders undoing "disabled=\"disabled\" aria-busy=\"true\""
-      renders undoing "Bringing back…"
+      renders undoing "disabled=\"disabled\" title=\"Bringing back\""
+      renders undoing "aria-busy=\"true\""
+      renders undoing "motion-safe:animate-spin"
       rendersNot (Active swiper { history = [ nope "a" ], outbox { unsent = [ { id: RestaurantId "b", liked: false } ] } } NoneLeft) "Undo last swipe"
     it "brings a card back from the side it left, and says so" do
       renders (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) "animate-back-left"

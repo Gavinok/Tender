@@ -12,7 +12,7 @@ import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Types (Restaurant)
-import Tender.View.Button (Variant(..), actionButton, button)
+import Tender.View.Button (Variant(..), button, sideButton)
 import Tender.View.Icon (Icon(..), icon)
 import Tender.View.Photo (restaurantPhoto)
 
@@ -104,9 +104,14 @@ outOfRestaurants matches { startOver, waiting, further, fits, undo, changeVibe }
         ( foldMap (\f -> [ button Primary (Just MapPin) f.label f.search ]) further
             -- Nothing left often means nothing fits: a different vibe may
             -- help, and once the search can't go further it's the best bet
-            <> [ button (maybe Primary (const Secondary) further) (Just Refresh) "Change the vibe" changeVibe ]
-            -- Swiping the last card away by accident shouldn't end the session
-            <> foldMap (\u -> [ actionButton { variant: Secondary, icon: Just UndoArrow, label: if u.busy then "Bringing back…" else "Undo last swipe", enabled: not u.busy, busy: u.busy } u.run ]) undo
+            <>
+              [ HE.div [ HA.class' "flex items-stretch gap-3" ]
+                  ( [ button (maybe Primary (const Secondary) further) (Just Refresh) "Change the vibe" changeVibe ]
+                      -- Swiping the last card away by accident shouldn't end
+                      -- the session. Beside the vibe, to keep the screen short.
+                      <> foldMap (\u -> [ sideButton { icon: UndoArrow, label: if u.busy then "Bringing back" else "Undo last swipe", busy: u.busy } u.run ]) undo
+                  )
+              ]
             <> [ button Secondary (Just Plus) "Start a new session" startOver ]
         )
     ]
