@@ -134,6 +134,11 @@ spec = do
     it "offers undo when out of restaurants" do
       renders (Active swiper { history = [ nope "a" ] } NoneLeft) "Undo last swipe"
       rendersNot (Active swiper NoneLeft) "Undo last swipe"
+    it "keeps undo in place, busy, while it's on its way when out of restaurants" do
+      let undoing = Active swiper { history = [ nope "a" ], outbox { waiting = true } } NoneLeft
+      renders undoing "disabled=\"disabled\" aria-busy=\"true\""
+      renders undoing "Bringing back…"
+      rendersNot (Active swiper { history = [ nope "a" ], outbox { unsent = [ { id: RestaurantId "b", liked: false } ] } } NoneLeft) "Undo last swipe"
     it "brings a card back from the side it left, and says so" do
       renders (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) "animate-back-left"
       renders (Active swiper { returned = Just (yes "a") } (Swiping (restaurant "a"))) "animate-back-right"

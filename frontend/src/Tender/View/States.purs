@@ -11,7 +11,7 @@ import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Types (Restaurant)
-import Tender.View.Button (Variant(..), button)
+import Tender.View.Button (Variant(..), actionButton, button)
 import Tender.View.Icon (Icon(..), icon)
 import Tender.View.Photo (restaurantPhoto)
 
@@ -79,7 +79,7 @@ details r = case r.rating, r.price of
           <> foldMap (\p -> [ HE.span_ [ HE.text p ] ]) r.price
       )
 
-outOfRestaurants :: ∀ a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int, undo :: Maybe a, changeVibe :: a } -> Html a
+outOfRestaurants :: ∀ a. Array Restaurant -> { startOver :: a, waiting :: Maybe String, further :: Maybe { label :: String, search :: a }, ceiling :: Maybe Int, undo :: Maybe { busy :: Boolean, run :: a }, changeVibe :: a } -> Html a
 outOfRestaurants matches { startOver, waiting, further, ceiling, undo, changeVibe } =
   HE.div [ HA.class' "flex flex-1 flex-col items-center justify-center gap-5 text-center" ]
     [ badge Utensils "bg-brand-100 text-brand-500"
@@ -100,7 +100,7 @@ outOfRestaurants matches { startOver, waiting, further, ceiling, undo, changeVib
             -- help, and once the search can't go further it's the best bet
             <> [ button (maybe Primary (const Secondary) further) (Just Refresh) "Change the vibe" changeVibe ]
             -- Swiping the last card away by accident shouldn't end the session
-            <> foldMap (\u -> [ button Secondary (Just UndoArrow) "Undo last swipe" u ]) undo
+            <> foldMap (\u -> [ actionButton { variant: Secondary, icon: Just UndoArrow, label: if u.busy then "Bringing back…" else "Undo last swipe", enabled: not u.busy, busy: u.busy } u.run ]) undo
             <> [ button Secondary (Just Plus) "Start a new session" startOver ]
         )
     ]

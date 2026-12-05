@@ -9,7 +9,7 @@ import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
-import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo)
+import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, undoable)
 import Tender.Types (photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
@@ -92,7 +92,9 @@ inFront swiper screen = case screen of
       { startOver: NewSession
       , waiting: waitingOn swiper.presence.people
       , ceiling: swiper.wanted.ceiling
-      , undo: undoIn swiper screen
+      -- Stays while the undo is on its way, so a tap is seen to have
+      -- done something and the buttons below don't move up under a thumb
+      , undo: if undoable swiper then Just { busy: swiper.outbox.waiting, run: Session Undo } else Nothing
       , changeVibe: Session EditVibe
       , further:
           if swiper.reach.radius < swiper.reach.maxRadius then

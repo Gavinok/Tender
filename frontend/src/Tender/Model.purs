@@ -35,6 +35,7 @@ module Tender.Model
   , newSwiper
   , newPicker
   , canUndo
+  , undoable
   , remember
   , markMatched
   , newMatches
@@ -362,12 +363,17 @@ instance Show Model where
 -- | the server or waiting to be sent, it didn't make a match, and a card or
 -- | the out-of-restaurants screen is showing
 canUndo :: Swiper -> Screen -> Boolean
-canUndo swiper screen = not swiper.outbox.waiting && null swiper.outbox.unsent && maybe false (not <<< _.matched) (head swiper.history) && showing
+canUndo swiper screen = not swiper.outbox.waiting && undoable swiper && showing
   where
   showing = case screen of
     Swiping _ -> true
     NoneLeft -> true
     _ -> false
+
+-- | Whether the newest swipe can be taken back once nothing is on its way:
+-- | it didn't make a match and no swipes are waiting to be sent
+undoable :: Swiper -> Boolean
+undoable swiper = null swiper.outbox.unsent && maybe false (not <<< _.matched) (head swiper.history)
 
 -- | Add a swipe to the ones that can be taken back, keeping the last few
 remember :: Swipe -> Array Swipe -> Array Swipe
