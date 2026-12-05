@@ -226,6 +226,13 @@ spec = do
                 (s, u) <- joined
                 _ <- search u
                 want s ["veggie", "patio", "veggie"] "" Nothing `respondsWith` WantedResponse [Veggie, Patio] Nothing Nothing (Revision 1)
+            it "doesn't use up one of the session's changes when the visitor's limit refuses" $ do
+                (s, u) <- joined
+                _ <- search u
+                -- Joining was one write; these use up the rest of the visitor's 600
+                replicateM_ 599 (postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= ("p1" :: Text), "liked" .= False])))
+                want s ["patio"] "" Nothing `failsWith` (429, visitorLimitReached)
+                heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeChangesLeft\":3"}
             it "lets a session change it three times an hour" $ do
                 (s, u) <- joined
                 _ <- search u

@@ -436,9 +436,11 @@ app env = do
                 if sameWanted chips wanted most now
                     then json (WantedResponse nowChips nowCraving nowCeiling nowRev)
                     else do
+                        -- The visitor's limit first, so a refusal there doesn't
+                        -- use up one of the session's changes
+                        spendWrite env
                         ok <- liftIO $ trySpend (vibeChangesPerSession (envLimits env)) (U.sessionIdText s) 1
                         unless ok $ errorResponse status429 vibeChangedTooOften >> finish
-                        spendWrite env
                         (_, Wanted storedChips storedCraving storedCeiling rev) <- liftIO $ db $ \c -> changeWanted c s chips wanted most
                         json (WantedResponse storedChips storedCraving storedCeiling rev)
 
