@@ -190,6 +190,14 @@ export const crowd = async (page) => {
     left: DECK - index,
   }));
   await page.route("**/api/presence", async (route) => {
-    await route.fulfill({ json: { matches: [], next: AN_HOUR, people } });
+    await route.fulfill({
+      json: {
+        matches: [],
+        next: AN_HOUR,
+        vibeRev: 0,
+        vibeChangesLeft: 3,
+        people,
+      },
+    });
   });
 };
