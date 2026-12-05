@@ -74,6 +74,9 @@ data Effect
   -- | Search again, as the vibe changed: answers Reloaded, ReloadFailed, or
   -- | FailedToLoad if the session is gone
   | SearchAgain UserId (Maybe Loc)
+  -- | More at the same radius as the cards run low: answers GotMore,
+  -- | MoreFailed, or FailedToLoad if the session is gone
+  | GetMore UserId (Maybe Loc)
   -- | Search past this many metres once none are left: answers Loaded
   | SearchPast UserId (Maybe Loc) Number
   -- | Look up places by name: answers PlacesFound

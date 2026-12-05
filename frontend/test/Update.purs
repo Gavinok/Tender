@@ -25,15 +25,15 @@ spec = do
         `shouldEqual` Tuple (Active swiper { reach { radius = 0.0, maxRadius = 0.0 } } Fetching) [ FirstSearch (SessionId "s") (UserId "u") (Right here), After firstHeartbeat (Session Heartbeat) ]
 
     it "shows the first restaurant and keeps the rest" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0, more: false }))
         `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) []
 
     it "starts with what others already liked" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b", restaurant "c" ], othersLiked: [ RestaurantId "c" ], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a", restaurant "b", restaurant "c" ], othersLiked: [ RestaurantId "c" ], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0, more: false }))
         `shouldEqual` Tuple (Active swiper { upcoming = [ restaurant "a", restaurant "b" ], othersLiked = [ RestaurantId "c" ] } (Swiping (restaurant "c"))) []
 
     it "says there are none when the search finds nothing" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0 })) `shouldEqual` Tuple (Active swiper NoneLeft) []
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0, more: false })) `shouldEqual` Tuple (Active swiper NoneLeft) []
 
     it "moves to the next restaurant without asking the server" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])
@@ -143,7 +143,7 @@ spec = do
 
     it "drops search replies from before the vibe last changed" do
       let
-        old = { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: Revision 0 }
+        old = { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: Revision 0, more: false }
         newer = swiper { wanted { rev = Revision 1 }, upcoming = [ restaurant "b" ] }
       step (Active newer { searching = Just (Reloading Nothing) } (Swiping (restaurant "a"))) (Session (Reloaded old))
         `shouldEqual` Tuple (Active newer (Swiping (restaurant "a"))) []
@@ -153,7 +153,7 @@ spec = do
 
     it "keeps the card in front and replaces the rest when the vibe changed" do
       let
-        found = { restaurants: [ restaurant "a", restaurant "x", restaurant "y" ], othersLiked: [], vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: Revision 1 }
+        found = { restaurants: [ restaurant "a", restaurant "x", restaurant "y" ], othersLiked: [], vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: Revision 1, more: false }
         news = TheyChanged (Revision 1) { places: 2, afterThis: true }
         changed = swiper { upcoming = [ restaurant "x", restaurant "y" ], wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 }, vibeNews = Just news }
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Reloaded found))
@@ -173,7 +173,7 @@ spec = do
     it "tells the person who changed the vibe, and lets them undo it" do
       let
         before = swiper.wanted
-        found = { restaurants: [ restaurant "x" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: Revision 1 }
+        found = { restaurants: [ restaurant "x" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: Revision 1, more: false }
         mine = Active swiper { searching = Just (Reloading (Just { rev: Revision 1, before })) } (Swiping (restaurant "a"))
         changed = swiper { upcoming = [ restaurant "x" ], wanted = { vibe: [ patio ], craving: Nothing, ceiling: Just 20, rev: Revision 1 }, vibeNews = Just (YouChanged (Revision 1) before { places: 1, afterThis: true }) }
       -- Their own change stays up longer, as it can be undone
@@ -428,7 +428,7 @@ spec = do
       step (Active swiper Fetching) (Lobby PollVibe) `shouldEqual` Tuple (Active swiper Fetching) []
 
     it "keeps the session's vibe for the swiping screen" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "a" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0, more: false }))
         `shouldEqual` Tuple (Active swiper { wanted { vibe = [ patio ] } } (Swiping (restaurant "a"))) []
 
     it "searches further from the out of restaurants screen" do
@@ -439,15 +439,43 @@ spec = do
         `shouldEqual` Tuple (Active swiper { searching = Just Widening } (Swiping (restaurant "a"))) [ Widen (UserId "u") (Just here) 5000.0 ]
 
     it "adds the new ring after the cards still to come" do
-      step (Active swiper { searching = Just Widening, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: Revision 0 }))
+      step (Active swiper { searching = Just Widening, upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Widened { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: Revision 0, more: false }))
         `shouldEqual` Tuple (Active swiper { reach { radius = 10000.0 }, upcoming = [ restaurant "b", restaurant "z" ] } (Swiping (restaurant "a"))) []
 
     it "doesn't search further than the furthest Google goes" do
       step (Active swiper { reach { radius = 50000.0 } } NoneLeft) (Session SearchFurther) `shouldEqual` Tuple (Active swiper { reach { radius = 50000.0 } } NoneLeft) []
 
     it "keeps the wider radius it was given" do
-      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: Revision 0 }))
+      step (Active swiper Fetching) (Session (Loaded { restaurants: [ restaurant "z" ], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 10000.0, maxRadius: 50000.0, rev: Revision 0, more: false }))
         `shouldEqual` Tuple (Active swiper { reach { radius = 10000.0 } } (Swiping (restaurant "z"))) []
+
+    describe "getting more at the same radius" do
+      let
+        more rs = { restaurants: rs, othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0, more: true }
+        cards ids = map restaurant ids
+        withMore = swiper { reach { more = true } }
+      it "asks for more once the cards run low" do
+        step (Active withMore { upcoming = cards [ "b", "c", "d", "e", "f" ] } (Swiping (restaurant "a"))) (decided "a" false [])
+          `shouldEqual` Tuple (Active withMore { upcoming = cards [ "c", "d", "e", "f" ], history = [ nope "a" ], searching = Just GettingMore } (Swiping (restaurant "b"))) [ GetMore (UserId "u") (Just here) ]
+      it "doesn't ask while there are plenty, there are no more, or a search is on its way" do
+        snd (step (Active withMore { upcoming = cards [ "b", "c", "d", "e", "f", "g" ] } (Swiping (restaurant "a"))) (decided "a" false [])) `shouldEqual` []
+        snd (step (Active swiper { upcoming = cards [ "b" ] } (Swiping (restaurant "a"))) (decided "a" false [])) `shouldEqual` []
+        snd (step (Active withMore { upcoming = cards [ "b" ], searching = Just Widening } (Swiping (restaurant "a"))) (decided "a" false [])) `shouldEqual` []
+      it "adds them behind the cards still to come, leaving out any already there" do
+        step (Active withMore { upcoming = cards [ "b" ], searching = Just GettingMore } (Swiping (restaurant "a"))) (Session (GotMore (more (cards [ "a", "b", "x" ])) { more = false }))
+          `shouldEqual` Tuple (Active swiper { upcoming = cards [ "b", "x" ] } (Swiping (restaurant "a"))) []
+      it "shows the first at once when out of cards" do
+        step (Active withMore { searching = Just GettingMore } NoneLeft) (Session (GotMore (more (cards [ "x", "y", "z", "w", "v", "u" ]))))
+          `shouldEqual` Tuple (Active withMore { upcoming = cards [ "y", "z", "w", "v", "u" ] } (Swiping (restaurant "x"))) []
+      it "keeps asking while more come back thin" do
+        step (Active withMore { searching = Just GettingMore } NoneLeft) (Session (GotMore (more (cards [ "x" ]))))
+          `shouldEqual` Tuple (Active withMore { searching = Just GettingMore } (Swiping (restaurant "x"))) [ GetMore (UserId "u") (Just here) ]
+      it "drops more from before the vibe changed" do
+        step (Active withMore { wanted { rev = Revision 1 }, searching = Just GettingMore } (Swiping (restaurant "a"))) (Session (GotMore (more (cards [ "x" ]))))
+          `shouldEqual` Tuple (Active withMore { wanted { rev = Revision 1 } } (Swiping (restaurant "a"))) []
+      it "searches further next if getting more failed" do
+        step (Active withMore { searching = Just GettingMore } NoneLeft) (Session MoreFailed)
+          `shouldEqual` Tuple (Active swiper NoneLeft) []
 
     it "opens and closes the list of matches" do
       step (Active swiper (Swiping (restaurant "a"))) (Session ToggleMatches)

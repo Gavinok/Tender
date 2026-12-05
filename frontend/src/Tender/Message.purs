@@ -99,6 +99,10 @@ data SessionMessage
   -- | Searching with the changed vibe failed. The cards stay, and the next
   -- | heartbeat tries again.
   | ReloadFailed
+  -- | More at the same radius, as the cards ran low
+  | GotMore RestaurantsResponse
+  -- | Getting more failed, so the next step is searching further
+  | MoreFailed
   -- | Stop pointing out the change to the vibe with this revision
   | VibeNewsSeen Revision
   | SearchFurther

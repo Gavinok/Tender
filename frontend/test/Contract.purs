@@ -46,6 +46,7 @@ spec = describe "contract with the backend" do
       map _.id r.restaurants `shouldEqual` [ RestaurantId "ChIJ1", RestaurantId "osm:node/1" ]
       map _.price r.restaurants `shouldEqual` [ Just "$20–30", Nothing ]
       r.rev `shouldEqual` Revision 2
+      r.more `shouldEqual` true
     decodes "decision-response" \(r :: DecisionResponse) -> do
       r.matches `shouldEqual` [ RestaurantId "ChIJ1" ]
       map _.status r.people `shouldEqual` [ Status.Swiping, Status.Done, Status.Away ]
@@ -76,8 +77,9 @@ spec = describe "contract with the backend" do
       e.error `shouldEqual` "Unknown user"
 
   describe "requests the frontend sends" do
-    pins "restaurants-request" ({ user: someone, loc: Just { latitude: 48.43, longitude: -123.35 }, widenFrom: Just 5000.0 } :: RestaurantsRequest)
-    pins "restaurants-request-without-location" ({ user: someone, loc: Nothing, widenFrom: Nothing } :: RestaurantsRequest)
+    pins "restaurants-request" ({ user: someone, loc: Just { latitude: 48.43, longitude: -123.35 }, widenFrom: Just 5000.0, more: false } :: RestaurantsRequest)
+    pins "restaurants-request-without-location" ({ user: someone, loc: Nothing, widenFrom: Nothing, more: false } :: RestaurantsRequest)
+    pins "restaurants-request-for-more" ({ user: someone, loc: Just { latitude: 48.43, longitude: -123.35 }, widenFrom: Nothing, more: true } :: RestaurantsRequest)
     pins "decision-request" ({ user: someone, restaurant: RestaurantId "ChIJ1", liked: true } :: DecisionRequest)
     pins "undo-request" ({ user: someone, restaurant: RestaurantId "ChIJ1" } :: UndoRequest)
     pins "presence-request" ({ user: someone } :: PresenceRequest)

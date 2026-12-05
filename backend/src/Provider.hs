@@ -5,7 +5,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Fetch (FetchError)
 import Restaurant (Restaurant (..), metres)
-import Vibe (Search (..))
+import Vibe (More, Search (..))
 
 data Provider = Provider
     { providerName :: Text
@@ -18,12 +18,14 @@ data Searched = Searched
     { searchedPlaces :: [Restaurant]
     , morePages :: Int
     -- ^ Each is another paid call, so it's counted against the limits
+    , searchedMore :: Maybe More
+    -- ^ Where to carry on from for more at the same radius, if there are more
     }
     deriving stock (Eq, Show)
 
--- | Results from a source that answers in one page
+-- | Results from a source that answers in one page, with no more after it
 onePage :: Either FetchError [Restaurant] -> Either FetchError Searched
-onePage = fmap (`Searched` 0)
+onePage = fmap (\rs -> Searched rs 0 Nothing)
 
 {- | Results from the first provider that finds anything, logging each one
 that fails or comes back empty. Nothing when every provider failed, as
@@ -33,12 +35,12 @@ searchWithFallback :: (String -> IO ()) -> [Provider] -> Search -> IO (Maybe Sea
 searchWithFallback warn providers l = go False providers
   where
     withDistance centre r = r{distance = Just (metres centre (location r))}
-    go answered [] = pure (if answered then Just (Searched [] 0) else Nothing)
+    go answered [] = pure (if answered then Just (Searched [] 0 Nothing) else Nothing)
     go answered (p : rest) = do
         found <- searchNear p l
         case found of
-            Right (Searched rs@(_ : _) more) -> pure (Just (Searched (map (withDistance (searchLoc l)) rs) more))
-            Right (Searched [] _) -> do
+            Right s@(Searched rs@(_ : _) _ _) -> pure (Just s{searchedPlaces = map (withDistance (searchLoc l)) rs})
+            Right (Searched [] _ _) -> do
                 warn $ T.unpack (providerName p) ++ " found nothing near " ++ show l
                 go True rest
             Left e -> do

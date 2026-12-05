@@ -19,6 +19,8 @@ import Test.Hspec.Wai
 import Test.Hspec.Wai.Matcher (MatchBody (..), bodyEquals)
 
 import App (Env (..), application, newLimitsWith, noLocationYet, sessionFull, siteLimitReached, visitorLimitReached)
+import Data.IORef (newIORef)
+import Data.Map.Strict qualified as Map
 import Db (initDb, openPool)
 import Fetch (FetchError)
 import Fixtures
@@ -26,7 +28,7 @@ import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
 import Provider (Provider (..), Searched (..), onePage)
 import Restaurant
-import Vibe (Chip (..), Found (..), Place (..), Revision (..), Search (..), ceilingOf)
+import Vibe (Chip (..), Found (..), More (..), Place (..), Revision (..), Search (..), ceilingOf)
 import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), WantedResponse (..))
 
 -- | Always finds the same two places, without calling anyone
@@ -37,7 +39,15 @@ fake = Provider "Fake" (const (pure (onePage (Right [place "p1", place "p2"]))))
 
 -- | Fetches every page it's allowed, each another paid call
 pager :: Provider
-pager = Provider "Pager" (\s -> pure (Right (Searched [plain Google "p1" (Loc 48.43 (-123.35))] (searchPages s - 1))))
+pager = Provider "Pager" (\s -> pure (Right (Searched [plain Google "p1" (Loc 48.43 (-123.35))] (searchPages s - 1) Nothing)))
+
+-- | Finds p1 and p2 and says there are more; asked for more, p1 again and p3, and no more after
+carrier :: Provider
+carrier = Provider "Carrier" $ \s -> pure . Right $ case searchFrom s of
+    Nothing -> Searched [place "p1", place "p2"] 0 (Just (More (Just "next")))
+    Just _ -> Searched [place "p1", place "p3"] 0 Nothing
+  where
+    place i = plain Google i (Loc 48.43 (-123.35))
 
 -- | A fresh database file, so each test starts empty
 freshDb :: IO FilePath
@@ -80,7 +90,8 @@ appFrom source searchCap photoCap static lookup' = do
     limits <- newLimitsWith searchCap photoCap
     pool <- openPool db
     presence <- newPresence
-    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup')
+    more <- newIORef Map.empty
+    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup' more)
 
 app :: IO Application
 app = appWith 1000 1000 Nothing
@@ -341,6 +352,31 @@ spec = do
             (_, u) <- joined
             _ <- search u
             get "/api/photo?name=places/p1/photos/x" `shouldRespondWith` 429
+
+    with (appFrom carrier 1000 1000 Nothing Nothing) $
+        describe "asking for more at the same radius" $ do
+            let askMore u = postJSON "/api/restaurants" (encode (object ["user" .= u, "loc" .= Loc 48.43 (-123.35), "more" .= True]))
+                has text yes = MatchBody (\_ body -> if (text `S8.isInfixOf` L8.toStrict body) == yes then Nothing else Just ((if yes then "no " else "") <> S8.unpack text))
+                says text = has text True
+                saysNot text = has text False
+            it "carries on from the last search, leaving out what was shown, then has no more" $ do
+                (_, u) <- joined
+                search u `shouldRespondWith` 200{matchBody = says "\"more\":true"}
+                askMore u `shouldRespondWith` 200{matchBody = says "\"id\":\"p3\""}
+                askMore u `shouldRespondWith` 200{matchBody = saysNot "\"id\":\"p1\""}
+                askMore u `shouldRespondWith` 200{matchBody = says "\"restaurants\":[]"}
+            it "says when there's no more" $ do
+                (_, u) <- joined
+                _ <- search u
+                askMore u `shouldRespondWith` 200{matchBody = says "\"more\":false"}
+            it "has no more once the vibe has changed" $ do
+                (s, u) <- joined
+                _ <- search u
+                _ <- postJSON ("/api/wanted/" <> encodeText s) (encode (object ["chips" .= ["patio" :: Text], "craving" .= ("" :: Text), "ceiling" .= (Nothing :: Maybe Int)]))
+                askMore u `shouldRespondWith` 200{matchBody = says "\"restaurants\":[]"}
+            it "has no more before any search" $ do
+                (_, u) <- joined
+                askMore u `shouldRespondWith` 200{matchBody = says "\"more\":false"}
 
     -- Five searches today: the first may fetch two more pages, the second
     -- only the one left, and then there are none

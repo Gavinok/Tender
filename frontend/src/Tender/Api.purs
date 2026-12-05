@@ -4,6 +4,7 @@ module Tender.Api
   , decide
   , undo
   , getRestaurants
+  , moreRestaurants
   , heartbeat
   , getVibe
   , setVibe
@@ -36,7 +37,7 @@ import Data.Foldable (foldMap)
 
 import Data.Bifunctor (lmap)
 import Data.Either (Either(..))
-import Data.Maybe (Maybe)
+import Data.Maybe (Maybe(..))
 import Effect.Aff (Aff, Error, attempt, message)
 import Effect.Class (liftEffect)
 import Fetch (Method(..), Response, fetch)
@@ -52,7 +53,8 @@ data ApiError
 
 -- | Bodies the frontend sends. The backend's tests read these, as the
 -- | contract tests pin them, with its own decoders.
-type RestaurantsRequest = { user :: UserId, loc :: Maybe Loc, widenFrom :: Maybe Number }
+-- | `more`: carry on from this person's last search at the same radius
+type RestaurantsRequest = { user :: UserId, loc :: Maybe Loc, widenFrom :: Maybe Number, more :: Boolean }
 
 type DecisionRequest = { user :: UserId, restaurant :: RestaurantId, liked :: Boolean }
 
@@ -82,6 +84,8 @@ type RestaurantsResponse =
   , maxRadius :: Number
   -- | How many times the vibe has changed while swiping, as of this search
   , rev :: Revision
+  -- | Whether asking for more would find more at this radius
+  , more :: Boolean
   }
 
 -- | `people`: everyone in the session, so progress shows on each swipe
@@ -195,4 +199,10 @@ getRestaurants
   -> Maybe Loc
   -> Maybe Number
   -> Aff (Either ApiError RestaurantsResponse)
-getRestaurants user loc widenFrom = post "restaurants" ({ user, loc, widenFrom } :: RestaurantsRequest)
+getRestaurants user loc widenFrom = post "restaurants" ({ user, loc, widenFrom, more: false } :: RestaurantsRequest)
+
+-- | More restaurants at the same radius, carrying on from the user's last
+-- | search and leaving out what they were shown. None once the vibe or the
+-- | radius has changed since.
+moreRestaurants :: UserId -> Maybe Loc -> Aff (Either ApiError RestaurantsResponse)
+moreRestaurants user loc = post "restaurants" ({ user, loc, widenFrom: Nothing, more: true } :: RestaurantsRequest)

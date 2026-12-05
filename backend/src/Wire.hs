@@ -23,7 +23,7 @@ module Wire (
     ErrorResponse (..),
 ) where
 
-import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Presence (Person)
@@ -38,12 +38,14 @@ data RestaurantsRequest = RestaurantsRequest
     -- ^ Nothing when the browser couldn't find the person; the session's is used
     , widenFrom :: !(Maybe Double)
     -- ^ Set by "search further": the radius the person was shown, to double
+    , more :: !Bool
+    -- ^ More at the same radius, carrying on from this person's last search
     }
     deriving stock (Eq, Generic, Show)
 
 instance FromJSON RestaurantsRequest where
     parseJSON = withObject "RestaurantsRequest" $ \o ->
-        RestaurantsRequest <$> o .: "user" <*> o .:? "loc" <*> o .:? "widenFrom"
+        RestaurantsRequest <$> o .: "user" <*> o .:? "loc" <*> o .:? "widenFrom" <*> o .:? "more" .!= False
 
 -- | POST /api/vibe/:session, chip ids
 newtype VibeRequest = VibeRequest [Text]
@@ -118,6 +120,8 @@ data RestaurantsResponse = RestaurantsResponse
     , rrMaxRadius :: Double
     , rrRev :: Revision
     -- ^ How many times the vibe has changed while swiping, as of this search
+    , rrMore :: Bool
+    -- ^ Whether asking for more would find more at this radius
     }
 
 instance ToJSON RestaurantsResponse where
@@ -131,6 +135,7 @@ instance ToJSON RestaurantsResponse where
             , "radius" .= rrRadius r
             , "maxRadius" .= rrMaxRadius r
             , "rev" .= rrRev r
+            , "more" .= rrMore r
             ]
 
 {- | POST /api/decision: the user's matches, what others liked that they

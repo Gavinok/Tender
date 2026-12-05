@@ -10,7 +10,7 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), VibeNews(..), draftOf, loadingDraft)
+import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Searching(..), Sheet(..), VibeNews(..), draftOf, loadingDraft)
 import Tender.Types (RestaurantId(..), Revision(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
@@ -142,6 +142,11 @@ spec = do
     it "offers undo when out of restaurants" do
       renders (Active swiper { history = [ nope "a" ] } NoneLeft) "Undo last swipe"
       rendersNot (Active swiper NoneLeft) "Undo last swipe"
+    it "waits for more nearby before saying they've run out, and only then offers to go further" do
+      rendersNot (Active swiper { searching = Just GettingMore, reach { more = true } } NoneLeft) "That&#39;s everything nearby"
+      renders (Active swiper { searching = Just GettingMore, reach { more = true } } NoneLeft) "Loading"
+      rendersNot (Active swiper { reach { more = true } } NoneLeft) "Search further"
+      renders (Active swiper NoneLeft) "Search further"
     it "keeps undo in place, busy, while it's on its way when out of restaurants" do
       let undoing = Active swiper { history = [ nope "a" ], outbox { waiting = true } } NoneLeft
       renders undoing "disabled=\"disabled\" aria-busy=\"true\""

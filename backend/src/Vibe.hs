@@ -1,5 +1,5 @@
 -- | Vibe chips a group picks in the lobby, and what each means for the search
-module Vibe (Chip (..), Search (..), Place (..), Found (..), Ceiling, Revision (..), ceilingOf, ceilingDollars, ceilings, priceLevels, fitsUnder, defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, wantsOpenNow, craving, maxCraving) where
+module Vibe (Chip (..), Search (..), More (..), Place (..), Found (..), Ceiling, Revision (..), ceilingOf, ceilingDollars, ceilings, priceLevels, fitsUnder, defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, wantsOpenNow, craving, maxCraving) where
 
 import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.=))
 import Data.Maybe (mapMaybe)
@@ -69,8 +69,17 @@ data Search = Search
     {- ^ The most pages of results a source may fetch. A source that can page
     fetches more only while too few of the places are new to the person.
     -}
+    , searchFrom :: Maybe More
+    -- ^ Where an earlier search left off, when asked for more; Nothing for a new search
     }
     deriving stock (Show)
+
+{- | Where a search carries on from when asked for more places at the same
+radius: the token for the next page of the source's search for more, or
+Nothing for that search's first page
+-}
+newtype More = More (Maybe Text)
+    deriving stock (Eq, Show)
 
 -- | Where a session's search starts, in metres
 defaultRadius :: Double

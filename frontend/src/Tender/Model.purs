@@ -198,8 +198,9 @@ toggle sheet open = if open == Just sheet then Nothing else Just sheet
 withoutDetails :: Maybe Sheet -> Maybe Sheet
 withoutDetails open = if open == Just DetailsSheet then Nothing else open
 
--- | How far the session searches, in metres, and how far it can go
-type Reach = { radius :: Number, maxRadius :: Number }
+-- | How far the session searches, in metres, and how far it can go, and
+-- | whether there are more places to fetch before going further
+type Reach = { radius :: Number, maxRadius :: Number, more :: Boolean }
 
 -- | What's on its way to the server. While a swipe or an undo is
 -- | `waiting`, or swipes are `unsent` (oldest first, sent again in the
@@ -220,6 +221,8 @@ type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe In
 data Searching
   -- | For the ring past how far the session reaches
   = Widening
+  -- | For more at the same radius, as the cards run low
+  | GettingMore
   -- | With the vibe someone changed, and if it was this person, what they
   -- | changed it from
   | Reloading (Maybe OwnChange)
@@ -466,7 +469,7 @@ newSwiper session user loc =
   , loc
   , wanted: { vibe: [], craving: Nothing, ceiling: Nothing, rev: Revision 0 }
   , changesLeft: Nothing
-  , reach: { radius: 0.0, maxRadius: 0.0 }
+  , reach: { radius: 0.0, maxRadius: 0.0, more: false }
   , searching: Nothing
   , upcoming: []
   , photo: 0

@@ -9,7 +9,7 @@ import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
-import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, undoable)
+import Tender.Model (Model(..), Screen(..), Searching(..), Sheet(..), Swiper, canUndo, undoable)
 import Tender.Types (photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
@@ -87,6 +87,8 @@ inSession swiper screen =
 inFront :: Swiper -> Screen -> Html Message
 inFront swiper screen = case screen of
   Fetching -> cardSkeleton
+  -- More nearby are on their way, so it isn't the end yet
+  NoneLeft | swiper.searching == Just GettingMore -> cardSkeleton
   NoneLeft ->
     outOfRestaurants swiper.matches
       { startOver: NewSession
@@ -96,8 +98,9 @@ inFront swiper screen = case screen of
       -- done something and the buttons below don't move up under a thumb
       , undo: if undoable swiper then Just { busy: swiper.outbox.waiting, run: Session Undo } else Nothing
       , changeVibe: Session EditVibe
+      -- Only once there are no more nearby: farther is the last resort
       , further:
-          if swiper.reach.radius < swiper.reach.maxRadius then
+          if swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.more then
             Just { label: searchFurther swiper, search: Session SearchFurther }
           else Nothing
       }

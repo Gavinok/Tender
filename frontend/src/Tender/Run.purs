@@ -12,7 +12,7 @@ import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), maybe)
 import Effect.Aff (Aff, attempt, delay)
 import Effect.Class (liftEffect)
-import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, setWanted, undo)
+import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, moreRestaurants, setCeiling, setCraving, setPlace, setVibe, setWanted, undo)
 import Tender.Browser (Shared(..), confirmLeave, existingSession, geolocation, leaveField, reload, rememberSession, rememberUser, rememberedUser, shareLink, shareOrCopy, startNewSession, tabHidden, vibrate)
 import Tender.Effects (Effect(..), pollEvery, retryEvery, seconds)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
@@ -72,6 +72,10 @@ run = case _ of
   SearchAgain user loc -> getRestaurants user loc Nothing <#> Just <<< case _ of
     Right found -> Session (Reloaded found)
     Left (Failed _) -> Session ReloadFailed
+    Left gone -> failed gone
+  GetMore user loc -> moreRestaurants user loc <#> Just <<< case _ of
+    Right found -> Session (GotMore found)
+    Left (Failed _) -> Session MoreFailed
     Left gone -> failed gone
   SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
   LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query

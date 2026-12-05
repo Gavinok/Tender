@@ -28,11 +28,28 @@ swipeCard swiper r liked =
 wantedOf :: ∀ r. { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision | r } -> Wanted
 wantedOf { vibe, craving, ceiling, rev } = { vibe, craving, ceiling, rev }
 
--- | Show the next restaurant, or say there are none left
+-- | Show the next restaurant, or say there are none left. As the cards run
+-- | low, get more at the same radius while there are more.
 advance :: Swiper -> Updated
-advance swiper = case uncons swiper.upcoming of
+advance swiper = topUp case uncons swiper.upcoming of
   Nothing -> Active swiper { returned = Nothing } NoneLeft /\ []
   Just { head, tail } -> Active swiper { upcoming = tail, photo = 0, sheet = withoutDetails swiper.sheet, returned = Nothing } (Swiping head) /\ []
+
+-- | Get more once this few cards are left, so they're there before the last
+lowOnCards :: Int
+lowOnCards = 5
+
+-- | Ask for more if the cards are running low and there are more to get
+topUp :: Updated -> Updated
+topUp = case _ of
+  Active s screen /\ effects
+    | s.reach.more && isNothing s.searching && length s.upcoming < lowOnCards ->
+        Active s { searching = Just GettingMore } screen /\ (effects <> [ GetMore s.user s.loc ])
+  other -> other
+
+-- | Where the search reached, as a search reports it
+reachOf :: ∀ r. { radius :: Number, maxRadius :: Number, more :: Boolean | r } -> { radius :: Number, maxRadius :: Number, more :: Boolean }
+reachOf { radius, maxRadius, more } = { radius, maxRadius, more }
 
 -- | Mention a match over whatever screen follows
 withToast :: Restaurant -> Updated -> Model
@@ -50,7 +67,7 @@ inSession swiper screen = case _ of
         { upcoming = likedFirst found.othersLiked found.restaurants
         , othersLiked = found.othersLiked
         , wanted = wantedOf found
-        , reach = { radius: found.radius, maxRadius: found.maxRadius }
+        , reach = reachOf found
         }
     _ -> unchanged []
   Widened found
@@ -61,7 +78,7 @@ inSession swiper screen = case _ of
           grown = swiper
             { upcoming = swiper.upcoming <> likedFirst found.othersLiked found.restaurants
             , othersLiked = found.othersLiked <> swiper.othersLiked
-            , reach = { radius: found.radius, maxRadius: found.maxRadius }
+            , reach = reachOf found
             , searching = afterWidening
             }
         in
@@ -84,7 +101,7 @@ inSession swiper screen = case _ of
             { upcoming = upcoming
             , othersLiked = found.othersLiked
             , wanted = wantedOf found
-            , reach = { radius: found.radius, maxRadius: found.maxRadius }
+            , reach = reachOf found
             , searching = afterReloading
             , vibeNews = Just news
             }
@@ -95,12 +112,33 @@ inSession swiper screen = case _ of
           heard = [ After (if isYours news then undoFor else vibeNewsFor) (Session (VibeNewsSeen found.rev)) ]
         in
           case screen of
-            Swiping _ -> Active next screen /\ heard
-            Matched _ -> Active next screen /\ heard
+            Swiping _ -> topUp (Active next screen /\ heard)
+            Matched _ -> topUp (Active next screen /\ heard)
             _ -> map (_ <> heard) (advance next)
   -- The cards stay as they are; the revision wasn't taken, so the next
   -- heartbeat searches again
   ReloadFailed -> Active swiper { searching = afterReloading } screen /\ []
+  -- Behind what's left, leaving out any already in the cards. From before
+  -- the vibe changed or the search widened, they don't fit now.
+  GotMore found
+    | stale found || found.radius /= swiper.reach.radius -> Active swiper { searching = afterGettingMore } screen /\ []
+    | otherwise ->
+        let
+          held = map _.id swiper.upcoming <> case screen of
+            Swiping r -> [ r.id ]
+            _ -> []
+          grown = swiper
+            { upcoming = swiper.upcoming <> likedFirst found.othersLiked (filter (\r -> not (elem r.id held)) found.restaurants)
+            , othersLiked = found.othersLiked
+            , reach = reachOf found
+            , searching = afterGettingMore
+            }
+        in
+          case screen of
+            NoneLeft -> advance grown
+            _ -> topUp (Active grown screen /\ [])
+  -- Searching further is the next step instead
+  MoreFailed -> Active swiper { searching = afterGettingMore, reach { more = false } } screen /\ []
   -- Left alone if the vibe changed again since
   VibeNewsSeen rev
     | map newsRev swiper.vibeNews == Just rev -> Active swiper { vibeNews = Nothing } screen /\ []
@@ -300,6 +338,9 @@ inSession swiper screen = case _ of
     other -> other
   afterReloading = case swiper.searching of
     Just (Reloading _) -> Nothing
+    other -> other
+  afterGettingMore = case swiper.searching of
+    Just GettingMore -> Nothing
     other -> other
   closeEditor = case swiper.sheet of
     Just (VibeEditor _) -> Nothing

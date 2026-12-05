@@ -226,27 +226,37 @@ main = hspec $ do
 
     describe "pageUntilNew" $ do
         -- FetchError has no Eq, so failures are compared as shown
-        let ids = either (Left . show) (\(Searched rs more) -> Right (map restaurantId rs, more))
+        let ids = either (Left . show) (\(Searched rs more _) -> Right (map restaurantId rs, more))
+            carryOn = either (Left . show) (Right . searchedMore)
             twenty p = [p <> T.pack (show i) | i <- [1 .. 20 :: Int]]
             three = [twenty "a", twenty "b", twenty "c"]
             seen = Set.fromList (map RestaurantId (twenty "a" <> take 15 (twenty "b")))
         it "stops at the first page when enough of it is new" $
-            ids <$> pageUntilNew (const True) Set.empty 3 (pagesOf three)
+            ids <$> pageUntilNew (const True) Set.empty 3 Nothing (pagesOf three)
                 `shouldReturn` Right (map RestaurantId (twenty "a"), 0)
         it "fetches more pages while too few places are new" $
             -- Page two brings 5 new, short of 8; page three brings 20 more
-            fmap snd . ids <$> pageUntilNew (const True) seen 3 (pagesOf three) `shouldReturn` Right 2
+            fmap snd . ids <$> pageUntilNew (const True) seen 3 Nothing (pagesOf three) `shouldReturn` Right 2
         it "fetches no more pages than it's allowed" $
-            fmap snd . ids <$> pageUntilNew (const True) seen 2 (pagesOf three) `shouldReturn` Right 1
+            fmap snd . ids <$> pageUntilNew (const True) seen 2 Nothing (pagesOf three) `shouldReturn` Right 1
         it "counts only places that fit as new" $
-            fmap snd . ids <$> pageUntilNew ((/= "a") . T.take 1 . (\(RestaurantId t) -> t) . restaurantId) Set.empty 3 (pagesOf three) `shouldReturn` Right 1
+            fmap snd . ids <$> pageUntilNew ((/= "a") . T.take 1 . (\(RestaurantId t) -> t) . restaurantId) Set.empty 3 Nothing (pagesOf three) `shouldReturn` Right 1
         it "stops when there are no more pages" $
-            ids <$> pageUntilNew (const True) seen 3 (pagesOf [twenty "a"]) `shouldReturn` Right (map RestaurantId (twenty "a"), 0)
+            ids <$> pageUntilNew (const True) seen 3 Nothing (pagesOf [twenty "a"]) `shouldReturn` Right (map RestaurantId (twenty "a"), 0)
         it "keeps what it found when a later page fails" $
-            fmap snd . ids <$> pageUntilNew (const True) seen 3 (\t -> if t == Just "1" then pure (Left (ParseError "boom")) else pagesOf three t)
+            fmap snd . ids <$> pageUntilNew (const True) seen 3 Nothing (\t -> if t == Just "1" then pure (Left (ParseError "boom")) else pagesOf three t)
                 `shouldReturn` Right 1
         it "fails when the first page does" $
-            ids <$> pageUntilNew (const True) Set.empty 3 (const (pure (Left (ParseError "boom")))) `shouldReturn` Left (show (ParseError "boom"))
+            ids <$> pageUntilNew (const True) Set.empty 3 Nothing (const (pure (Left (ParseError "boom")))) `shouldReturn` Left (show (ParseError "boom"))
+        it "says where to carry on from when it stops with pages left" $
+            carryOn <$> pageUntilNew (const True) Set.empty 3 Nothing (pagesOf three) `shouldReturn` Right (Just (More (Just "1")))
+        it "has nowhere to carry on from after the last page" $
+            carryOn <$> pageUntilNew (const True) seen 3 Nothing (pagesOf three) `shouldReturn` Right Nothing
+        it "carries on from the given page" $
+            ids <$> pageUntilNew (const True) Set.empty 3 (Just "2") (pagesOf three) `shouldReturn` Right (map RestaurantId (twenty "c"), 0)
+        it "tries a page that failed again next time" $
+            carryOn <$> pageUntilNew (const True) seen 3 Nothing (\t -> if t == Just "1" then pure (Left (ParseError "boom")) else pagesOf three t)
+                `shouldReturn` Right (Just (More (Just "1")))
 
     describe "parsePage" $ do
         let now = UTCTime (fromGregorian 2026 1 1) 0
@@ -260,13 +270,13 @@ main = hspec $ do
     describe "searchWithFallback" $ do
         let here = Loc 48.43 (-123.35)
             found = [plain OpenStreetMap "a" here]
-            search ps = fmap searchedPlaces <$> searchWithFallback (const (pure ())) ps (Search here [] defaultRadius 0 Nothing Nothing Set.empty 1)
+            search ps = fmap searchedPlaces <$> searchWithFallback (const (pure ())) ps (Search here [] defaultRadius 0 Nothing Nothing Set.empty 1 Nothing)
         it "uses the first source that finds something" $
             search [provider "down" (Left (ParseError "boom")), provider "empty" (Right []), provider "osm" (Right found)]
                 `shouldReturn` Just [r{distance = Just 0} | r <- found]
         it "says how far each place is from the search" $ do
             let there = Loc 48.44 (-123.35)
-            result <- fmap searchedPlaces <$> searchWithFallback (const (pure ())) [provider "osm" (Right [plain OpenStreetMap "a" there])] (Search here [] defaultRadius 0 Nothing Nothing Set.empty 1)
+            result <- fmap searchedPlaces <$> searchWithFallback (const (pure ())) [provider "osm" (Right [plain OpenStreetMap "a" there])] (Search here [] defaultRadius 0 Nothing Nothing Set.empty 1 Nothing)
             fmap (map (fmap round . distance)) result `shouldBe` Just [Just (1113 :: Int)]
         it "says nothing was found when a source answered with nothing" $
             search [provider "down" (Left (ParseError "boom")), provider "empty" (Right [])] `shouldReturn` Just []
