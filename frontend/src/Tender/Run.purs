@@ -2,6 +2,7 @@
 -- | for, and answering with the message each one names
 module Tender.Run
   ( run
+  , resendFailed
   ) where
 
 import Prelude
@@ -84,13 +85,20 @@ run = case _ of
   SendSwipe user decision -> do
     liftEffect $ flyOut (if decision.liked then Swipe.Right else Swipe.Left)
     decide user decision.id decision.liked <#> Just <<< either (swipeFailed decision) (Session <<< Decided decision)
-  Resend user d -> decide user d.id d.liked >>= either (const (run (After retryEvery (Session RetryUnsent)))) (const (pure (Just (Session Resent))))
+  Resend user d -> decide user d.id d.liked >>= either resendFailed (const (pure (Just (Session Resent))))
   TakeBack user swipe -> undo user swipe.restaurant.id <#> Just <<< Session <<< Undid swipe <<< either (const Nothing) Just
   SendHeartbeat user wait -> do
     hidden <- liftEffect tabHidden
     if hidden then run (After (seconds wait) (Session Heartbeat))
     else Just <<< Session <<< HeardBack <<< either (const Nothing) Just <$> heartbeat user
   Vibrate -> liftEffect vibrate $> Nothing
+
+-- | A resent swipe that fails again waits for another go, unless the
+-- | session is gone
+resendFailed :: ApiError -> Aff (Maybe Message)
+resendFailed = case _ of
+  Failed _ -> run (After retryEvery (Session RetryUnsent))
+  other -> pure (Just (failed other))
 
 -- | A swipe that didn't get through is kept, unless the session is gone
 swipeFailed :: Decision -> ApiError -> Message
