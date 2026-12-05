@@ -24,6 +24,7 @@ module Tender.Model
   , OwnChange
   , reloading
   , VibeNews(..)
+  , Fresh
   , newsRev
   , Outbox
   , Presence
@@ -237,9 +238,9 @@ reloading = case _ of
 -- | so news of an earlier change can't clear a later one's
 data VibeNews
   -- | Someone in the group changed it
-  = TheyChanged Revision
+  = TheyChanged Revision Fresh
   -- | This person changed it, with the vibe before, to undo
-  | YouChanged Revision Wanted
+  | YouChanged Revision Wanted Fresh
   -- | Undoing it was refused, with why
   | UndoRefused Revision ErrorMessage
 
@@ -248,10 +249,15 @@ derive instance Generic VibeNews _
 instance Show VibeNews where
   show = genericShow
 
+-- | What a change brought this person: how many places they haven't
+-- | decided on fit it, and whether those come after the card in front.
+-- | Each person's differs, as their own decisions are left out.
+type Fresh = { places :: Int, afterThis :: Boolean }
+
 newsRev :: VibeNews -> Revision
 newsRev = case _ of
-  TheyChanged rev -> rev
-  YouChanged rev _ -> rev
+  TheyChanged rev _ -> rev
+  YouChanged rev _ _ -> rev
   UndoRefused rev _ -> rev
 
 derive instance Eq Searching

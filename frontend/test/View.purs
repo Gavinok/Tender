@@ -94,14 +94,22 @@ spec = do
 
     it "says when someone changed the vibe" do
       let wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 }
-      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 1)), wanted = wanted } (Swiping (restaurant "a"))) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. Cards after this one fit it."
-      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 0)) } (Swiping (restaurant "a"))) "The vibe changed: anything goes."
+      let
+        after n = { places: n, afterThis: true }
+        theyChanged rev fresh = Active swiper { vibeNews = Just (TheyChanged rev fresh), wanted = wanted } (Swiping (restaurant "a"))
+      renders (theyChanged (Revision 1) (after 14)) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. 14 new places fit it, after this card."
+      renders (theyChanged (Revision 1) (after 1)) "1 new place fits it, after this card."
+      -- Out of cards, the new ones start at once, so there's no "after"
+      renders (theyChanged (Revision 1) { places: 3, afterThis: false }) "3 new places fit it.<"
+      -- A change that brought nothing new says so, rather than promise cards
+      renders (theyChanged (Revision 1) (after 0)) "You&#39;ve seen every place that fits it."
+      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 0) (after 2)) } (Swiping (restaurant "a"))) "The vibe changed: anything goes."
       -- Floating over the cards, so the card doesn't move
-      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 0)) } (Swiping (restaurant "a"))) "fixed inset-x-4 z-10"
+      renders (theyChanged (Revision 0) (after 2)) "fixed inset-x-4 z-10"
       -- The person who changed it can undo it
-      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted), wanted = wanted } (Swiping (restaurant "a"))) "You changed the vibe: Under $20"
-      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted), wanted = wanted } (Swiping (restaurant "a"))) "aria-label=\"Undo the change to the vibe\">Undo</button>"
-      rendersNot (Active swiper { vibeNews = Just (TheyChanged (Revision 1)), wanted = wanted } (Swiping (restaurant "a"))) "aria-label=\"Undo the change to the vibe\">Undo</button>"
+      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted (after 2)), wanted = wanted } (Swiping (restaurant "a"))) "You changed the vibe: Under $20"
+      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted (after 2)), wanted = wanted } (Swiping (restaurant "a"))) "aria-label=\"Undo the change to the vibe\">Undo</button>"
+      rendersNot (theyChanged (Revision 1) (after 2)) "aria-label=\"Undo the change to the vibe\">Undo</button>"
 
     it "shows one notice at a time, unsent swipes before the location warning" do
       renders (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
@@ -184,8 +192,11 @@ spec = do
       renders (InLobby lobbyAt { vibe { ceiling = Just 30 } }) "bg-brand-500 text-white\">Under $30"
     it "shows the price ceiling with the vibe while swiping, and why nothing's left" do
       renders (Active swiper { sheet = Just SessionSheet, wanted { ceiling = Just 30 } } (Swiping (restaurant "a"))) ">Under $30<"
-      renders (Active swiper { wanted { ceiling = Just 30 } } NoneLeft) "Only places under $30 a person"
-      rendersNot (Active swiper NoneLeft) "Only places under"
+      renders (Active swiper { wanted { ceiling = Just 30 } } NoneLeft) "You&#39;ve seen every place that fits</h1><p class=\"font-bold\">Under $30</p>"
+      renders (Active swiper { wanted { ceiling = Just 30, vibe = [ patio ] } } NoneLeft) "Under $30 · ☀️ Patio"
+      -- Without a vibe, it's the places nearby that have run out
+      renders (Active swiper NoneLeft) "That&#39;s everything nearby"
+      rendersNot (Active swiper NoneLeft) "every place that fits"
     it "shows the QR code full screen when tapped" do
       renders (InLobby lobbyAt { sheet = Just BigQR }) "Tap to close"
     it "shows the restaurant while swiping" do

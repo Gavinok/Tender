@@ -18,7 +18,7 @@ import Tender.View.Match (announcement, celebration, matchesSheet, toast)
 import Tender.View.Notice (broughtBack, notice, vibeToast)
 import Tender.View.PlacePicker (PickerMessages, placePicker)
 import Tender.View.Presence (sessionButton, waitingOn)
-import Tender.View.Session (searchFurther, sessionSheet)
+import Tender.View.Session (searchFurther, sessionSheet, wantedParts)
 import Tender.View.VibeEditor (vibeEditor)
 import Tender.View.States (cardSkeleton, needLocation, outOfRestaurants, problem, setting)
 
@@ -91,7 +91,7 @@ inFront swiper screen = case screen of
     outOfRestaurants swiper.matches
       { startOver: NewSession
       , waiting: waitingOn swiper.presence.people
-      , ceiling: swiper.wanted.ceiling
+      , fits: wantedParts swiper.wanted
       -- Stays while the undo is on its way, so a tap is seen to have
       -- done something and the buttons below don't move up under a thumb
       , undo: if undoable swiper then Just { busy: swiper.outbox.waiting, run: Session Undo } else Nothing

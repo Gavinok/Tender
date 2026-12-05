@@ -154,32 +154,36 @@ spec = do
     it "keeps the card in front and replaces the rest when the vibe changed" do
       let
         found = { restaurants: [ restaurant "a", restaurant "x", restaurant "y" ], othersLiked: [], vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: Revision 1 }
-        changed = swiper { upcoming = [ restaurant "x", restaurant "y" ], wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 }, vibeNews = Just (TheyChanged (Revision 1)) }
+        news = TheyChanged (Revision 1) { places: 2, afterThis: true }
+        changed = swiper { upcoming = [ restaurant "x", restaurant "y" ], wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 }, vibeNews = Just news }
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (Reloaded found))
         `shouldEqual` Tuple (Active changed (Swiping (restaurant "a"))) [ After vibeNewsFor (Session (VibeNewsSeen (Revision 1))) ]
       -- Out of cards, the new ones start at once
       fst (step (Active swiper NoneLeft) (Session (Reloaded found { restaurants = [ restaurant "x" ] })))
-        `shouldEqual` Active changed { upcoming = [] } (Swiping (restaurant "x"))
+        `shouldEqual` Active changed { upcoming = [], vibeNews = Just (TheyChanged (Revision 1) { places: 1, afterThis: false }) } (Swiping (restaurant "x"))
+      -- Nothing this person hasn't seen: the news says so rather than promise cards
+      fst (step (Active swiper NoneLeft) (Session (Reloaded found { restaurants = [] })))
+        `shouldEqual` Active changed { upcoming = [], vibeNews = Just (TheyChanged (Revision 1) { places: 0, afterThis: false }) } NoneLeft
       step (Active changed (Swiping (restaurant "a"))) (Session (VibeNewsSeen (Revision 1)))
         `shouldEqual` Tuple (Active changed { vibeNews = Nothing } (Swiping (restaurant "a"))) []
       -- The first change's timer leaves the second change's news up
-      step (Active changed { vibeNews = Just (TheyChanged (Revision 2)) } (Swiping (restaurant "a"))) (Session (VibeNewsSeen (Revision 1)))
-        `shouldEqual` Tuple (Active changed { vibeNews = Just (TheyChanged (Revision 2)) } (Swiping (restaurant "a"))) []
+      step (Active changed { vibeNews = Just (TheyChanged (Revision 2) { places: 2, afterThis: true }) } (Swiping (restaurant "a"))) (Session (VibeNewsSeen (Revision 1)))
+        `shouldEqual` Tuple (Active changed { vibeNews = Just (TheyChanged (Revision 2) { places: 2, afterThis: true }) } (Swiping (restaurant "a"))) []
 
     it "tells the person who changed the vibe, and lets them undo it" do
       let
         before = swiper.wanted
         found = { restaurants: [ restaurant "x" ], othersLiked: [], vibe: [ patio ], craving: Nothing, ceiling: Just 20, radius: 5000.0, maxRadius: 50000.0, rev: Revision 1 }
         mine = Active swiper { searching = Just (Reloading (Just { rev: Revision 1, before })) } (Swiping (restaurant "a"))
-        changed = swiper { upcoming = [ restaurant "x" ], wanted = { vibe: [ patio ], craving: Nothing, ceiling: Just 20, rev: Revision 1 }, vibeNews = Just (YouChanged (Revision 1) before) }
+        changed = swiper { upcoming = [ restaurant "x" ], wanted = { vibe: [ patio ], craving: Nothing, ceiling: Just 20, rev: Revision 1 }, vibeNews = Just (YouChanged (Revision 1) before { places: 1, afterThis: true }) }
       -- Their own change stays up longer, as it can be undone
       step mine (Session (Reloaded found)) `shouldEqual` Tuple (Active changed (Swiping (restaurant "a"))) [ After undoFor (Session (VibeNewsSeen (Revision 1))) ]
       -- Undoing puts back the vibe from before, as a change like any other
       step (Active changed (Swiping (restaurant "a"))) (Session UndoVibeChange)
         `shouldEqual` Tuple (Active changed { vibeNews = Nothing } (Swiping (restaurant "a"))) [ StoreWanted (SessionId "s") { chips: [], craving: "", ceiling: Nothing } ]
       -- Someone else's change can't be undone from here
-      step (Active changed { vibeNews = Just (TheyChanged (Revision 1)) } (Swiping (restaurant "a"))) (Session UndoVibeChange)
-        `shouldEqual` Tuple (Active changed { vibeNews = Just (TheyChanged (Revision 1)) } (Swiping (restaurant "a"))) []
+      step (Active changed { vibeNews = Just (TheyChanged (Revision 1) { places: 1, afterThis: true }) } (Swiping (restaurant "a"))) (Session UndoVibeChange)
+        `shouldEqual` Tuple (Active changed { vibeNews = Just (TheyChanged (Revision 1) { places: 1, afterThis: true }) } (Swiping (restaurant "a"))) []
       -- A refused undo says why over the cards
       step (Active changed { vibeNews = Nothing } (Swiping (restaurant "a"))) (Session (VibeRefused "Too many changes"))
         `shouldEqual` Tuple (Active changed { vibeNews = Just (UndoRefused (Revision 1) "Too many changes") } (Swiping (restaurant "a"))) [ After vibeNewsFor (Session (VibeNewsSeen (Revision 1))) ]

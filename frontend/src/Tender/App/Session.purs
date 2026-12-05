@@ -75,10 +75,13 @@ inSession swiper screen = case _ of
     | otherwise ->
         let
           fresh = likedFirst found.othersLiked found.restaurants
+          upcoming = case screen of
+            Swiping r -> filter (\x -> x.id /= r.id) fresh
+            _ -> fresh
+          -- Said in the news, as a change can bring this person few or none
+          brought = { places: length upcoming, afterThis: isSwiping screen }
           next = swiper
-            { upcoming = case screen of
-                Swiping r -> filter (\x -> x.id /= r.id) fresh
-                _ -> fresh
+            { upcoming = upcoming
             , othersLiked = found.othersLiked
             , wanted = wantedOf found
             , reach = { radius: found.radius, maxRadius: found.maxRadius }
@@ -87,8 +90,8 @@ inSession swiper screen = case _ of
             }
           -- This person's own change can be undone, so it stays up longer
           news = case swiper.searching of
-            Just (Reloading (Just own)) | own.rev == found.rev -> YouChanged found.rev own.before
-            _ -> TheyChanged found.rev
+            Just (Reloading (Just own)) | own.rev == found.rev -> YouChanged found.rev own.before brought
+            _ -> TheyChanged found.rev brought
           heard = [ After (if isYours news then undoFor else vibeNewsFor) (Session (VibeNewsSeen found.rev)) ]
         in
           case screen of
@@ -285,7 +288,7 @@ inSession swiper screen = case _ of
     _ -> unchanged []
   -- Only the latest change, and only once the cards are from it
   UndoVibeChange -> case swiper.vibeNews of
-    Just (YouChanged rev before) | rev == swiper.wanted.rev && not (reloading swiper.searching) ->
+    Just (YouChanged rev before _) | rev == swiper.wanted.rev && not (reloading swiper.searching) ->
       Active swiper { vibeNews = Nothing } screen
         /\ [ StoreWanted swiper.session { chips: map _.id before.vibe, craving: fromMaybe "" before.craving, ceiling: before.ceiling } ]
     _ -> unchanged []
@@ -302,7 +305,10 @@ inSession swiper screen = case _ of
     Just (VibeEditor _) -> Nothing
     other -> other
   isYours = case _ of
-    YouChanged _ _ -> true
+    YouChanged _ _ _ -> true
+    _ -> false
+  isSwiping = case _ of
+    Swiping _ -> true
     _ -> false
 
   -- A search reply from before the vibe last changed

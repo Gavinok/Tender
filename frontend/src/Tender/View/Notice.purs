@@ -61,12 +61,19 @@ vibeToast { belowAnother } wanted news =
     )
   where
   said = case news of
-    TheyChanged _ -> "The vibe changed: " <> describe <> ". Cards after this one fit it."
-    YouChanged _ _ -> "You changed the vibe: " <> describe <> ". Cards after this one fit it."
+    TheyChanged _ fresh -> "The vibe changed: " <> describe <> ". " <> brought fresh
+    YouChanged _ _ fresh -> "You changed the vibe: " <> describe <> ". " <> brought fresh
     UndoRefused _ why -> why
   undo = case news of
-    YouChanged _ _ -> [ HE.button [ HA.type' "button", HA.class' "min-h-[2.75rem] shrink-0 rounded-lg px-3 underline", HA.onClick (Session UndoVibeChange), HA.createAttribute "aria-label" "Undo the change to the vibe" ] [ HE.text "Undo" ] ]
+    YouChanged _ _ _ -> [ HE.button [ HA.type' "button", HA.class' "min-h-[2.75rem] shrink-0 rounded-lg px-3 underline", HA.onClick (Session UndoVibeChange), HA.createAttribute "aria-label" "Undo the change to the vibe" ] [ HE.text "Undo" ] ]
     _ -> []
+  -- How many places it brought this person, so a change that brought
+  -- none doesn't promise cards
+  brought fresh = case fresh.places of
+    0 -> "You've seen every place that fits it."
+    1 -> "1 new place fits it" <> afterThis fresh
+    n -> show n <> " new places fit it" <> afterThis fresh
+  afterThis fresh = if fresh.afterThis then ", after this card." else "."
   describe = case wantedParts wanted of
     [] -> "anything goes"
     parts -> joinWith " · " parts
