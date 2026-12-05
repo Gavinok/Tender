@@ -241,6 +241,12 @@ spec = do
       step withSheet (Session (InviteCodeShown "https://example.com/s")) `shouldEqual` Tuple withCode []
       fst (step withCode (KeyPressed "Escape")) `shouldEqual` withSheet
 
+    it "doesn't open the session sheet when the QR code is closed late" do
+      step (Active swiper (Swiping (restaurant "a"))) (Session HideInviteCode)
+        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
+      step (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) (Session HideInviteCode)
+        `shouldEqual` Tuple (Active swiper { sheet = Just MatchesSheet } (Swiping (restaurant "a"))) []
+
     it "ignores the invite link arriving once the session sheet has gone" do
       step (Active swiper (Swiping (restaurant "a"))) (Session (InviteCodeShown "https://example.com/s"))
         `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []

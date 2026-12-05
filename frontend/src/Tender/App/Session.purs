@@ -335,7 +335,10 @@ inSession swiper screen = case _ of
   InviteCodeShown link
     | swiper.sheet == Just SessionSheet -> Active swiper { sheet = Just (InviteCode link) } screen /\ []
     | otherwise -> unchanged []
-  HideInviteCode -> Active swiper { sheet = Just SessionSheet } screen /\ []
+  -- Only from the code itself, so a late one doesn't open the session sheet
+  HideInviteCode -> case swiper.sheet of
+    Just (InviteCode _) -> Active swiper { sheet = Just SessionSheet } screen /\ []
+    _ -> unchanged []
   where
   unchanged effects = Active swiper screen /\ effects
 
