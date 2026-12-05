@@ -18,7 +18,7 @@
     "purslint": "0.1.0",
     "spago": "^1.0.5",
     "tailwindcss": "^3.3.3",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
