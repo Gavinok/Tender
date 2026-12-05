@@ -23,6 +23,10 @@ const SMALLEST_TARGET = 44;
 const OK = 200;
 // Long enough for the match screen's pop and card to finish, in ms
 const ANIMATIONS = 600;
+// Long enough for a swiped card to fly off and the next to arrive, in ms
+const SWIPED = 700;
+// How far apart in height two buttons in a row may sit, in CSS pixels
+const SAME_ROW = 2;
 // The smallest QR code that scans easily from across a table
 const SMALLEST_QR = 180;
 
@@ -68,6 +72,63 @@ const vibeEditorFits = async ({ page }) => {
   await page.getByRole("dialog", { name: "Change the vibe" }).waitFor();
   await page.waitForTimeout(ANIMATIONS);
   await fitsAndTaps(page.getByRole("button", { name: "Change for everyone" }));
+  await noSideways(page);
+};
+
+/**
+ * Swipe Nope until there are no cards left
+ * @param {Page} page
+ * @returns {Promise<void>}
+ */
+const swipeToTheEnd = async (page) => {
+  if ((await page.getByRole("button", { name: "Change the vibe" }).count()) > 0) {
+    return;
+  }
+  await page.getByRole("button", { name: "Nope", exact: true }).click();
+  await page.waitForTimeout(SWIPED);
+  await swipeToTheEnd(page);
+};
+
+/** @typedef {{ x: number, y: number, width: number, height: number } | null} Box */
+
+/** @param {Box} box */
+const middle = (box) => (box?.y ?? 0) + (box?.height ?? 0) / 2;
+
+/** @param {Box} box */
+const rightEdge = (box) => (box?.x ?? 0) + (box?.width ?? 0);
+
+/**
+ * The second control is in the same row as the first, to its right
+ * @param {Locator} first
+ * @param {Locator} second
+ * @returns {Promise<void>}
+ */
+const besideEachOther = async (first, second) => {
+  const a = await first.boundingBox();
+  const b = await second.boundingBox();
+  expect(Math.abs(middle(b) - middle(a))).toBeLessThan(SAME_ROW);
+  expect(b?.x).toBeGreaterThan(rightEdge(a));
+};
+
+/**
+ * Out of restaurants: the buttons fit, with undo beside the vibe's rather
+ * than another full-width button below it
+ * @param {{ page: Page }} fixtures
+ * @returns {Promise<void>}
+ */
+const endScreenFits = async ({ page }) => {
+  // Swipes get through here, unlike the stand-in's default, so undo is on offer
+  await page.route("**/api/decision", async (route) => {
+    await route.fulfill({ json: { matches: [], othersLiked: [], people: [] } });
+  });
+  await page.getByRole("button", { name: "Start swiping" }).click();
+  await swipeToTheEnd(page);
+  const vibe = page.getByRole("button", { name: "Change the vibe" });
+  const undo = page.getByRole("button", { name: "Undo last swipe" });
+  await fitsAndTaps(vibe);
+  await fitsAndTaps(undo);
+  await fitsAndTaps(page.getByRole("button", { name: "Start a new session" }));
+  await besideEachOther(vibe, undo);
   await noSideways(page);
 };
 
@@ -132,6 +193,7 @@ for (const phone of PHONES) {
     test("the vibe editor's change button fits", vibeEditorFits);
 
     test("the session sheet's invite fits, with a big group", inviteFits);
+    test("the out-of-restaurants buttons fit, undo beside the vibe", endScreenFits);
 
     test("the match screen fits, heading and all", async ({ page }) => {
       // The first like is a match
