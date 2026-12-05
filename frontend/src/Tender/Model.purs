@@ -117,6 +117,9 @@ data Sheet
   | DetailsSheet
   -- | Changing the vibe for the whole group
   | VibeEditor Draft
+  -- | The invite link's QR code full screen, for scanning across a table.
+  -- | Closing it goes back to the session sheet it was opened from.
+  | InviteCode Url
 
 derive instance Eq Sheet
 derive instance Generic Sheet _

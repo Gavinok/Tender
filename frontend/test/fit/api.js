@@ -12,6 +12,9 @@ const CEILINGS = [10, 20, 30, 40, 60];
 const UNAVAILABLE = 503;
 const RESTAURANTS = 5;
 const AN_HOUR = 3600;
+// A big group, and how many restaurants each of them has to swipe
+const CROWD = 12;
+const DECK = 20;
 const PHOTOS = 3;
 
 // Every chip the backend offers
@@ -171,4 +174,30 @@ const answer = async (route) => {
  */
 export const standIn = async (page) => {
   await page.route("**/api/**", answer);
+};
+
+/**
+ * Fill the session with a big group. Call after standIn: routes added later
+ * are tried first.
+ * @param {Page} page
+ * @returns {Promise<void>}
+ */
+export const crowd = async (page) => {
+  const people = Array.from({ length: CROWD }, (_, index) => ({
+    you: index === 0,
+    status: "swiping",
+    swiped: index,
+    left: DECK - index,
+  }));
+  await page.route("**/api/presence", async (route) => {
+    await route.fulfill({
+      json: {
+        matches: [],
+        next: AN_HOUR,
+        vibeRev: 0,
+        vibeChangesLeft: 3,
+        people,
+      },
+    });
+  });
 };

@@ -13,7 +13,7 @@ import Tender.Model (Model(..), Screen(..), Searching(..), Sheet(..), Swiper, ca
 import Tender.Types (photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
-import Tender.View.Lobby (LobbyMessages, lobby)
+import Tender.View.Lobby (LobbyMessages, bigCode, lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
 import Tender.View.Notice (broughtBack, notice, vibeToast)
 import Tender.View.PlacePicker (PickerMessages, placePicker)
@@ -124,3 +124,4 @@ openSheet swiper screen = case _, screen of
   DetailsSheet, Swiping r -> detailsSheet swiper.wanted.vibe (Session ToggleDetails) r
   DetailsSheet, _ -> HE.text ""
   VibeEditor draft, _ -> vibeEditor swiper.changesLeft draft
+  InviteCode link, _ -> bigCode link (Session HideInviteCode)
