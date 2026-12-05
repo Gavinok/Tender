@@ -10,14 +10,14 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Fetch (FetchError, fetchJSON)
 import Network.HTTP.Simple (parseRequest_, setRequestHeaders, setRequestQueryString)
-import Provider (Provider (..))
+import Provider (Provider (..), onePage)
 import Restaurant (Loc (..), Photo (..), PhotoSource (..), Restaurant (..), Source (..), maxMoreCategories, priceFromSymbol)
 import Vibe (Search (..))
 
 newtype YelpKey = YelpKey BS.ByteString
 
 yelp :: YelpKey -> Provider
-yelp key = Provider "Yelp" $ \s -> searchYelp key (searchLoc s) (searchRadius s)
+yelp key = Provider "Yelp" $ \s -> onePage <$> searchYelp key (searchLoc s) (searchRadius s)
 
 -- | Up to 20 restaurants within the radius in metres, Yelp's best matches first
 searchYelp :: YelpKey -> Loc -> Double -> IO (Either FetchError [Restaurant])

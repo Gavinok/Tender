@@ -1,6 +1,7 @@
 module Tender.View.Button
   ( Variant(..)
   , button
+  , actionButton
   , linkButton
   , iconButton
   ) where
@@ -40,6 +41,18 @@ button v i label msg =
   HE.button
     [ HA.class' (base <> " " <> variantClasses v), HA.onClick msg ]
     (content i label)
+
+-- | A button that's off until it has something to do, and says when what it
+-- | started is on its way
+actionButton :: ∀ a. { variant :: Variant, icon :: Maybe Icon, label :: String, enabled :: Boolean, busy :: Boolean } -> a -> Html a
+actionButton r msg =
+  HE.button
+    [ HA.class' (base <> " " <> variantClasses r.variant <> " disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none")
+    , HA.onClick msg
+    , HA.disabled (not r.enabled)
+    , HA.createAttribute "aria-busy" (if r.busy then "true" else "false")
+    ]
+    (content r.icon r.label)
 
 -- | Looks like a button, opens the url in a new tab
 linkButton :: ∀ a. Variant -> Maybe Icon -> String -> Url -> Html a

@@ -19,19 +19,39 @@ import Test.Hspec.Wai
 import Test.Hspec.Wai.Matcher (MatchBody (..), bodyEquals)
 
 import App (Env (..), application, newLimitsWith, noLocationYet, sessionFull, siteLimitReached, visitorLimitReached)
+import Data.IORef (newIORef)
+import Data.Map.Strict qualified as Map
 import Db (initDb, openPool)
 import Fetch (FetchError)
 import Fixtures
 import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
-import Provider (Provider (..))
+import Provider (Provider (..), Searched (..), onePage)
 import Restaurant
-import Vibe (Chip (..), Found (..), Place (..), ceilingOf)
-import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..))
+import Vibe (Chip (..), Found (..), More (..), Place (..), Revision (..), Search (..), ceilingOf)
+import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), WantedResponse (..))
 
 -- | Always finds the same two places, without calling anyone
 fake :: Provider
-fake = Provider "Fake" (const (pure (Right [place "p1", place "p2"])))
+fake = Provider "Fake" (const (pure (onePage (Right [place "p1", place "p2"]))))
+  where
+    place i = plain Google i (Loc 48.43 (-123.35))
+
+-- | Fetches every page it's allowed, each another paid call
+pager :: Provider
+pager = Provider "Pager" (\s -> pure (Right (Searched [plain Google "p1" (Loc 48.43 (-123.35))] (searchPages s - 1) Nothing)))
+
+-- | Finds p1 and p2 with no vibe, and p3 with one
+byVibe :: Provider
+byVibe = Provider "By vibe" $ \s -> pure (onePage (Right (if null (searchChips s) then [place "p1", place "p2"] else [place "p3"])))
+  where
+    place i = plain Google i (Loc 48.43 (-123.35))
+
+-- | Finds p1 and p2 and says there are more; asked for more, p1 again and p3, and no more after
+carrier :: Provider
+carrier = Provider "Carrier" $ \s -> pure . Right $ case searchFrom s of
+    Nothing -> Searched [place "p1", place "p2"] 0 (Just (More (Just "next")))
+    Just _ -> Searched [place "p1", place "p3"] 0 Nothing
   where
     place i = plain Google i (Loc 48.43 (-123.35))
 
@@ -68,12 +88,16 @@ kelowna :: Place
 kelowna = Place "Kelowna" (Loc 49.88 (-119.49))
 
 appLooking :: Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
-appLooking searchCap photoCap static lookup' = do
+appLooking = appFrom fake
+
+appFrom :: Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
+appFrom source searchCap photoCap static lookup' = do
     db <- freshDb
     limits <- newLimitsWith searchCap photoCap
     pool <- openPool db
     presence <- newPresence
-    application (Env pool [fake] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup')
+    more <- newIORef Map.empty
+    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup' more)
 
 app :: IO Application
 app = appWith 1000 1000 Nothing
@@ -164,6 +188,57 @@ spec = do
                 _ <- search u
                 price s (Just 60) `respondsWith` Lobby [] True Nothing Nothing (ceilingOf 20)
 
+        describe "changing the vibe while swiping" $ do
+            let want s chips typed d = postJSON ("/api/wanted/" <> encodeText s) (encode (object ["chips" .= (chips :: [Text]), "craving" .= (typed :: Text), "ceiling" .= (d :: Maybe Int)]))
+                heartbeat u = postJSON "/api/presence" (encode (object ["user" .= u]))
+                says text = MatchBody (\_ body -> if text `S8.isInfixOf` L8.toStrict body then Nothing else Just ("no " <> S8.unpack text))
+            it "changes the whole vibe once swiping has started, and counts the change" $ do
+                (s, u) <- joined
+                _ <- search u
+                want s ["patio"] " tacos " (Just 30) `respondsWith` WantedResponse [Patio] (Just "tacos") (ceilingOf 30) (Revision 1)
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [Patio] True Nothing (Just "tacos") (ceilingOf 30)
+                want s [] "" Nothing `respondsWith` WantedResponse [] Nothing Nothing (Revision 2)
+            it "tells everyone at their next heartbeat and search" $ do
+                (s, u) <- joined
+                _ <- search u
+                _ <- want s ["veggie"] "" Nothing
+                heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeRev\":1"}
+                -- And how many more changes the session has this hour
+                heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeChangesLeft\":2"}
+                search u `shouldRespondWith` 200{matchBody = says "\"rev\":1"}
+            it "leaves the vibe to the lobby until someone starts swiping" $ do
+                (s, _) <- joined
+                want s ["patio"] "" Nothing `shouldRespondWith` 409
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing Nothing Nothing
+            it "refuses chips and prices that aren't on offer" $ do
+                s <- newSession
+                want s ["nope"] "" Nothing `shouldRespondWith` 400
+                want s [] "" (Just 25) `shouldRespondWith` 400
+            it "doesn't count the same vibe again as a change" $ do
+                (s, u) <- joined
+                _ <- search u
+                _ <- want s ["patio"] "tacos" (Just 30)
+                -- Same vibe, chips in another order and repeated: no new revision
+                want s ["patio", "patio"] " tacos " (Just 30) `respondsWith` WantedResponse [Patio] (Just "tacos") (ceilingOf 30) (Revision 1)
+                -- And it didn't use up one of the session's changes
+                mapM_ (\_ -> want s ["patio"] "tacos" (Just 30) `shouldRespondWith` 200) [1 .. 5 :: Int]
+            it "replies with the vibe as stored, without repeated chips" $ do
+                (s, u) <- joined
+                _ <- search u
+                want s ["veggie", "patio", "veggie"] "" Nothing `respondsWith` WantedResponse [Veggie, Patio] Nothing Nothing (Revision 1)
+            it "doesn't use up one of the session's changes when the visitor's limit refuses" $ do
+                (s, u) <- joined
+                _ <- search u
+                -- Joining was one write; these use up the rest of the visitor's 600
+                replicateM_ 599 (postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= ("p1" :: Text), "liked" .= False])))
+                want s ["patio"] "" Nothing `failsWith` (429, visitorLimitReached)
+                heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeChangesLeft\":3"}
+            it "lets a session change it three times an hour" $ do
+                (s, u) <- joined
+                _ <- search u
+                forM_ ["patio", "veggie", "drinks"] $ \c -> want s [c] "" Nothing `shouldRespondWith` 200
+                want s ["brunch"] "" Nothing `shouldRespondWith` 429
+
         describe "POST /api/undo" $ do
             let decide u r l = postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= (r :: Text), "liked" .= l]))
                 undo u r = postJSON "/api/undo" (encode (object ["user" .= u, "restaurant" .= (r :: Text)]))
@@ -240,17 +315,17 @@ spec = do
                 (s, a) <- joined
                 b <- unquote . simpleBody <$> get ("/api/addtosession/" <> encodeText s)
                 _ <- search a
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 0 (Just 2), Person False Away 0 Nothing] [] 10
-                heartbeat b `respondsWith` PresenceResponse [Person False Swiping 0 (Just 2), Person True Swiping 0 Nothing] [] 10
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 0 (Just 2), Person False Away 0 Nothing] [] 10 (Revision 0) 3
+                heartbeat b `respondsWith` PresenceResponse [Person False Swiping 0 (Just 2), Person True Swiping 0 Nothing] [] 10 (Revision 0) 3
             it "counts decisions and says when someone is done" $ do
                 (_, a) <- joined
                 _ <- search a
                 let decide r = postJSON "/api/decision" (encode (object ["user" .= a, "restaurant" .= (r :: Text), "liked" .= False]))
                 _ <- decide "p1"
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 (Just 1)] [] 10
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 (Just 1)] [] 10 (Revision 0) 3
                 _ <- decide "p2"
                 -- Done, so sooner: waiting to hear about matches
-                heartbeat a `respondsWith` PresenceResponse [Person True Done 2 (Just 0)] [] 5
+                heartbeat a `respondsWith` PresenceResponse [Person True Done 2 (Just 0)] [] 5 (Revision 0) 3
             it "brings matches others completed" $ do
                 s <- newSession
                 let path = "/api/addtosession/" <> encodeText s
@@ -259,7 +334,7 @@ spec = do
                 let decide u r = postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= (r :: Text), "liked" .= True]))
                 _ <- decide a "p1"
                 _ <- decide b "p1"
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 Nothing, Person False Swiping 1 Nothing] [p1] 10
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 Nothing, Person False Swiping 1 Nothing] [p1] 10 (Revision 0) 3
             it "doesn't know users who never joined" $
                 heartbeat ("00000000-0000-0000-0000-000000000000" :: Text) `shouldRespondWith` 404
             it "limits heartbeats per user" $ do
@@ -290,6 +365,52 @@ spec = do
             (_, u) <- joined
             _ <- search u
             get "/api/photo?name=places/p1/photos/x" `shouldRespondWith` 429
+
+    with (appFrom byVibe 1000 1000 Nothing Nothing) $
+        it "counts only the new search's cards as left after the vibe changed" $
+            do
+                (s, u) <- joined
+                _ <- search u
+                _ <- postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= ("p1" :: Text), "liked" .= False]))
+                _ <- postJSON ("/api/wanted/" <> encodeText s) (encode (object ["chips" .= ["patio" :: Text], "craving" .= ("" :: Text), "ceiling" .= (Nothing :: Maybe Int)]))
+                _ <- search u
+                -- p2 was dropped with the old vibe's cards: only p3 is left
+                postJSON "/api/presence" (encode (object ["user" .= u])) `shouldRespondWith` 200{matchBody = MatchBody (\_ body -> if "\"left\":1" `S8.isInfixOf` L8.toStrict body then Nothing else Just ("expected 1 left in " <> L8.unpack body))}
+
+    with (appFrom carrier 1000 1000 Nothing Nothing) $
+        describe "asking for more at the same radius" $ do
+            let askMore u = postJSON "/api/restaurants" (encode (object ["user" .= u, "loc" .= Loc 48.43 (-123.35), "more" .= True]))
+                has text yes = MatchBody (\_ body -> if (text `S8.isInfixOf` L8.toStrict body) == yes then Nothing else Just ((if yes then "no " else "") <> S8.unpack text))
+                says text = has text True
+                saysNot text = has text False
+            it "carries on from the last search, leaving out what was shown, then has no more" $ do
+                (_, u) <- joined
+                search u `shouldRespondWith` 200{matchBody = says "\"more\":true"}
+                askMore u `shouldRespondWith` 200{matchBody = says "\"id\":\"p3\""}
+                askMore u `shouldRespondWith` 200{matchBody = saysNot "\"id\":\"p1\""}
+                askMore u `shouldRespondWith` 200{matchBody = says "\"restaurants\":[]"}
+            it "says when there's no more" $ do
+                (_, u) <- joined
+                _ <- search u
+                askMore u `shouldRespondWith` 200{matchBody = says "\"more\":false"}
+            it "has no more once the vibe has changed" $ do
+                (s, u) <- joined
+                _ <- search u
+                _ <- postJSON ("/api/wanted/" <> encodeText s) (encode (object ["chips" .= ["patio" :: Text], "craving" .= ("" :: Text), "ceiling" .= (Nothing :: Maybe Int)]))
+                askMore u `shouldRespondWith` 200{matchBody = says "\"restaurants\":[]"}
+            it "has no more before any search" $ do
+                (_, u) <- joined
+                askMore u `shouldRespondWith` 200{matchBody = says "\"more\":false"}
+
+    -- Five searches today: the first may fetch two more pages, the second
+    -- only the one left, and then there are none
+    with (appFrom pager 5 0 Nothing Nothing) $
+        it "counts each extra page as a search, and offers only as many as are left" $
+            do
+                (_, u) <- joined
+                search u `shouldRespondWith` 200
+                search u `shouldRespondWith` 200
+                search u `failsWith` (429, siteLimitReached)
 
     -- hspec-wai always says a body is 0 bytes long, so these set the length themselves
     describe "request bodies" $

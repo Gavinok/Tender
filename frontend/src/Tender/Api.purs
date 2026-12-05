@@ -4,12 +4,14 @@ module Tender.Api
   , decide
   , undo
   , getRestaurants
+  , moreRestaurants
   , heartbeat
   , getVibe
   , setVibe
   , setPlace
   , setCraving
   , setCeiling
+  , setWanted
   , findPlaces
   , joinSession
   -- * The JSON sent and received, shared with the contract tests
@@ -20,10 +22,12 @@ module Tender.Api
   , VibeRequest
   , PlaceRequest
   , CeilingRequest
+  , WantedRequest
   , RestaurantsResponse
   , DecisionResponse
   , UndoResponse
   , PresenceResponse
+  , WantedResponse
   , ErrorResponse
   ) where
 
@@ -33,12 +37,12 @@ import Data.Foldable (foldMap)
 
 import Data.Bifunctor (lmap)
 import Data.Either (Either(..))
-import Data.Maybe (Maybe)
+import Data.Maybe (Maybe(..))
 import Effect.Aff (Aff, Error, attempt, message)
 import Effect.Class (liftEffect)
 import Fetch (Method(..), Response, fetch)
 import Tender.Browser (backendUrl, encodeQuery)
-import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, SessionId(..), UserId(..))
+import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, Revision, SessionId(..), UserId(..))
 import Tender.Vibe (Chip, Vibe)
 import Yoga.JSON (class ReadForeign, class WriteForeign)
 import Yoga.JSON as JSON
@@ -49,7 +53,8 @@ data ApiError
 
 -- | Bodies the frontend sends. The backend's tests read these, as the
 -- | contract tests pin them, with its own decoders.
-type RestaurantsRequest = { user :: UserId, loc :: Maybe Loc, widenFrom :: Maybe Number }
+-- | `more`: carry on from this person's last search at the same radius
+type RestaurantsRequest = { user :: UserId, loc :: Maybe Loc, widenFrom :: Maybe Number, more :: Boolean }
 
 type DecisionRequest = { user :: UserId, restaurant :: RestaurantId, liked :: Boolean }
 
@@ -64,6 +69,8 @@ type PlaceRequest = { place :: Maybe Place }
 type CravingRequest = { craving :: String }
 
 type CeilingRequest = { ceiling :: Maybe Int }
+-- | The whole vibe at once, while swiping. An empty craving means none.
+type WantedRequest = { chips :: Array String, craving :: String, ceiling :: Maybe Int }
 
 -- | Bodies the backend sends, beyond the shared types (Vibe, Found, ids).
 -- | The contract tests decode the backend's pinned examples as these.
@@ -75,6 +82,10 @@ type RestaurantsResponse =
   , ceiling :: Maybe Int
   , radius :: Number
   , maxRadius :: Number
+  -- | How many times the vibe has changed while swiping, as of this search
+  , rev :: Revision
+  -- | Whether asking for more would find more at this radius
+  , more :: Boolean
   }
 
 -- | `people`: everyone in the session, so progress shows on each swipe
@@ -83,8 +94,13 @@ type DecisionResponse = { matches :: Array RestaurantId, othersLiked :: Array Re
 -- | `undone` is false when the like made a match, which stays
 type UndoResponse = { undone :: Boolean, matches :: Array RestaurantId, othersLiked :: Array RestaurantId, people :: Array Person }
 
--- | `next`: seconds until the next heartbeat
-type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int }
+-- | `next`: seconds until the next heartbeat. `vibeRev`: how many times the
+-- | vibe has changed while swiping; newer than the search's means search again.
+-- | `vibeChangesLeft`: how many more times it can change this hour.
+type PresenceResponse = { people :: Array Person, matches :: Array RestaurantId, next :: Int, vibeRev :: Revision, vibeChangesLeft :: Int }
+
+-- | The vibe as changed while swiping, and its new revision
+type WantedResponse = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision }
 
 type ErrorResponse = { error :: String }
 
@@ -151,6 +167,10 @@ setCeiling :: SessionId -> Maybe Int -> Aff (Either ApiError Vibe)
 setCeiling (SessionId s) ceiling = post ("ceiling/" <> s) ({ ceiling } :: CeilingRequest)
 
 -- | Places matching what the user typed, e.g. a neighbourhood or address
+-- | Change the whole vibe while swiping. Everyone's next search uses it.
+setWanted :: SessionId -> WantedRequest -> Aff (Either ApiError WantedResponse)
+setWanted (SessionId s) = post ("wanted/" <> s)
+
 findPlaces :: String -> Aff (Either ApiError (Array Found))
 findPlaces q = get ("places?q=" <> encodeQuery q)
 
@@ -179,4 +199,10 @@ getRestaurants
   -> Maybe Loc
   -> Maybe Number
   -> Aff (Either ApiError RestaurantsResponse)
-getRestaurants user loc widenFrom = post "restaurants" ({ user, loc, widenFrom } :: RestaurantsRequest)
+getRestaurants user loc widenFrom = post "restaurants" ({ user, loc, widenFrom, more: false } :: RestaurantsRequest)
+
+-- | More restaurants at the same radius, carrying on from the user's last
+-- | search and leaving out what they were shown. None once the vibe or the
+-- | radius has changed since.
+moreRestaurants :: UserId -> Maybe Loc -> Aff (Either ApiError RestaurantsResponse)
+moreRestaurants user loc = post "restaurants" ({ user, loc, widenFrom: Nothing, more: true } :: RestaurantsRequest)

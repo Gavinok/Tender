@@ -4,6 +4,13 @@ module Tender.Model
   ( Model(..)
   , Screen(..)
   , Sheet(..)
+  , Draft
+  , DraftStatus(..)
+  , draftOf
+  , loadingDraft
+  , changed
+  , editable
+  , cravingField
   , Lobby
   , LobbySheet(..)
   , NoLocation
@@ -13,6 +20,12 @@ module Tender.Model
   , shownResults
   , Swiper
   , Reach
+  , Searching(..)
+  , OwnChange
+  , reloading
+  , VibeNews(..)
+  , Fresh
+  , newsRev
   , Outbox
   , Presence
   , Wanted
@@ -23,6 +36,7 @@ module Tender.Model
   , newSwiper
   , newPicker
   , canUndo
+  , undoable
   , remember
   , markMatched
   , newMatches
@@ -41,11 +55,12 @@ module Tender.Model
 import Prelude
 
 import Data.Array (cons, elem, filter, head, null, take, uncons)
+import Data.Foldable (all)
 import Data.Generic.Rep (class Generic)
-import Data.Maybe (Maybe(..), isJust, maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isJust, maybe)
 import Data.Show.Generic (genericShow)
 import Data.String (trim)
-import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, SessionId, Url, UserId)
+import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, Revision(..), SessionId, Url, UserId)
 import Tender.Vibe (Chip, Vibe)
 
 -- | What we know once the user has joined a session
@@ -56,6 +71,9 @@ type Swiper =
   -- | session's location
   , loc :: Maybe Loc
   , wanted :: Wanted
+  -- | How many more times the group can change the vibe this hour, once a
+  -- | heartbeat has said
+  , changesLeft :: Maybe Int
   , reach :: Reach
   -- The cards
   -- | Restaurants still to show, fetched once when swiping starts
@@ -66,6 +84,8 @@ type Swiper =
   , othersLiked :: Array RestaurantId
   -- | The swipe just taken back, whose card flies back in from its side
   , returned :: Maybe Swipe
+  -- | A search on its way while swiping, if any
+  , searching :: Maybe Searching
   -- What this person decided
   -- | Restaurants this person liked, newest first, to show when one becomes a match
   , liked :: Array Restaurant
@@ -83,6 +103,8 @@ type Swiper =
   , copied :: Boolean
   -- | Whether they closed the warning that their location wasn't found
   , warningDismissed :: Boolean
+  -- | News that the vibe just changed, shown over the cards for a few seconds
+  , vibeNews :: Maybe VibeNews
   }
 
 -- | The sheets that slide up over the cards, one at a time
@@ -93,11 +115,80 @@ data Sheet
   | SessionSheet
   -- | Everything about the card in front
   | DetailsSheet
+  -- | Changing the vibe for the whole group
+  | VibeEditor Draft
 
 derive instance Eq Sheet
 derive instance Generic Sheet _
+-- | Written out in full, as a sheet can hold the sheet to go back to
 instance Show Sheet where
+  show sheet = genericShow sheet
+
+-- | The vibe being changed while swiping, with the chips and prices on
+-- | offer, and the vibe it started from, so a change can be told apart
+-- | from none
+type Draft =
+  { chips :: Array String
+  , craving :: String
+  , ceiling :: Maybe Int
+  , choices :: Array Chip
+  , ceilings :: Array Int
+  , was :: { chips :: Array String, craving :: Maybe String, ceiling :: Maybe Int }
+  , status :: DraftStatus
+  -- | Where cancelling goes back to: the session sheet, or the cards
+  , returnTo :: Maybe Sheet
+  }
+
+data DraftStatus
+  -- | Fetching the group's vibe and what's on offer
+  = Opening
+  | CouldNotOpen ErrorMessage
+  | Editing
+  | Saving
+  -- | The change didn't go through, with why, e.g. too many changes lately
+  | Refused ErrorMessage
+
+derive instance Eq DraftStatus
+derive instance Generic DraftStatus _
+instance Show DraftStatus where
   show = genericShow
+
+-- | A draft of the group's vibe as it is now
+draftOf :: Vibe -> Draft
+draftOf v =
+  { chips: v.chips
+  , craving: fromMaybe "" v.craving
+  , ceiling: v.ceiling
+  , choices: v.choices
+  , ceilings: v.ceilings
+  , was: { chips: v.chips, craving: v.craving, ceiling: v.ceiling }
+  , status: Editing
+  , returnTo: Nothing
+  }
+
+-- | The editor as it opens, from the vibe the cards came with, while the
+-- | group's vibe and what's on offer load
+loadingDraft :: Maybe Sheet -> Wanted -> Draft
+loadingDraft returnTo w =
+  (draftOf { chips: map _.id w.vibe, choices: [], locked: true, place: Nothing, craving: w.craving, ceiling: w.ceiling, ceilings: [] }) { status = Opening, returnTo = returnTo }
+
+-- | Whether the draft differs from the vibe it started from, chips in any order
+changed :: Draft -> Boolean
+changed d =
+  not (all (_ `elem` d.was.chips) d.chips && all (_ `elem` d.chips) d.was.chips)
+    || tidy d.craving /= d.was.craving
+    || d.ceiling /= d.was.ceiling
+
+-- | The id of the vibe editor's craving field, to take the cursor out of
+cravingField :: String
+cravingField = "vibe-edit-craving"
+
+-- | Whether the draft can be edited: not while it loads or saves
+editable :: Draft -> Boolean
+editable d = case d.status of
+  Editing -> true
+  Refused _ -> true
+  _ -> false
 
 -- | Open the sheet, or close it if it's the one open
 toggle :: ∀ a. Eq a => a -> Maybe a -> Maybe a
@@ -107,9 +198,9 @@ toggle sheet open = if open == Just sheet then Nothing else Just sheet
 withoutDetails :: Maybe Sheet -> Maybe Sheet
 withoutDetails open = if open == Just DetailsSheet then Nothing else open
 
--- | How far the session searches, in metres, how far it can go, and whether
--- | a wider search is already on its way
-type Reach = { radius :: Number, maxRadius :: Number, widening :: Boolean }
+-- | How far the session searches, in metres, and how far it can go, and
+-- | whether there are more places to fetch before going further
+type Reach = { radius :: Number, maxRadius :: Number, more :: Boolean }
 
 -- | What's on its way to the server. While a swipe or an undo is
 -- | `waiting`, or swipes are `unsent` (oldest first, sent again in the
@@ -121,10 +212,61 @@ type Outbox = { unsent :: Array Decision, waiting :: Boolean }
 -- | the next, as the backend last said
 type Presence = { people :: Array Person, heartbeatIn :: Int }
 
--- | What the group asked for in the lobby, as the first search used it: the
--- | vibe chips, the craving typed, and the most a meal can cost a person in
--- | dollars
-type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int }
+-- | What the group asked for, as the last search used it: the vibe chips,
+-- | the craving typed, and the most a meal can cost a person in dollars.
+-- | `rev` counts changes made while swiping; a newer one means search again.
+type Wanted = { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision }
+
+-- | The searches that run while swiping
+data Searching
+  -- | For the ring past how far the session reaches
+  = Widening
+  -- | For more at the same radius, as the cards run low
+  | GettingMore
+  -- | With the vibe someone changed, and if it was this person, what they
+  -- | changed it from
+  | Reloading (Maybe OwnChange)
+
+-- | A change this person made: the revision it made, and the vibe before
+-- | it, to undo it
+type OwnChange = { rev :: Revision, before :: Wanted }
+
+-- | Whether a search with a changed vibe is on its way
+reloading :: Maybe Searching -> Boolean
+reloading = case _ of
+  Just (Reloading _) -> true
+  _ -> false
+
+-- | News about the vibe over the cards, each with the revision it's about,
+-- | so news of an earlier change can't clear a later one's
+data VibeNews
+  -- | Someone in the group changed it
+  = TheyChanged Revision Fresh
+  -- | This person changed it, with the vibe before, to undo
+  | YouChanged Revision Wanted Fresh
+  -- | Undoing it was refused, with why
+  | UndoRefused Revision ErrorMessage
+
+derive instance Eq VibeNews
+derive instance Generic VibeNews _
+instance Show VibeNews where
+  show = genericShow
+
+-- | What a change brought this person: how many places they haven't
+-- | decided on fit it, and whether those come after the card in front.
+-- | Each person's differs, as their own decisions are left out.
+type Fresh = { places :: Int, afterThis :: Boolean }
+
+newsRev :: VibeNews -> Revision
+newsRev = case _ of
+  TheyChanged rev _ -> rev
+  YouChanged rev _ _ -> rev
+  UndoRefused rev _ -> rev
+
+derive instance Eq Searching
+derive instance Generic Searching _
+instance Show Searching where
+  show = genericShow
 
 -- | A swipe that can be taken back, unless it made a match
 type Swipe = { restaurant :: Restaurant, liked :: Boolean, matched :: Boolean }
@@ -230,12 +372,17 @@ instance Show Model where
 -- | the server or waiting to be sent, it didn't make a match, and a card or
 -- | the out-of-restaurants screen is showing
 canUndo :: Swiper -> Screen -> Boolean
-canUndo swiper screen = not swiper.outbox.waiting && null swiper.outbox.unsent && maybe false (not <<< _.matched) (head swiper.history) && showing
+canUndo swiper screen = not swiper.outbox.waiting && undoable swiper && showing
   where
   showing = case screen of
     Swiping _ -> true
     NoneLeft -> true
     _ -> false
+
+-- | Whether the newest swipe can be taken back once nothing is on its way:
+-- | it didn't make a match and no swipes are waiting to be sent
+undoable :: Swiper -> Boolean
+undoable swiper = null swiper.outbox.unsent && maybe false (not <<< _.matched) (head swiper.history)
 
 -- | Add a swipe to the ones that can be taken back, keeping the last few
 remember :: Swipe -> Array Swipe -> Array Swipe
@@ -320,8 +467,10 @@ newSwiper session user loc =
   { session
   , user
   , loc
-  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing }
-  , reach: { radius: 0.0, maxRadius: 0.0, widening: false }
+  , wanted: { vibe: [], craving: Nothing, ceiling: Nothing, rev: Revision 0 }
+  , changesLeft: Nothing
+  , reach: { radius: 0.0, maxRadius: 0.0, more: false }
+  , searching: Nothing
   , upcoming: []
   , photo: 0
   , othersLiked: []
@@ -335,4 +484,5 @@ newSwiper session user loc =
   , toast: Nothing
   , copied: false
   , warningDismissed: false
+  , vibeNews: Nothing
   }

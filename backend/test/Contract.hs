@@ -23,7 +23,7 @@ import Fixtures
 import Presence (Activity (..), Person (..))
 import Restaurant
 import User (SessionId (..), UserId (..))
-import Vibe (Chip (..), Found (..), Place (..), allChips, ceilingOf)
+import Vibe (Chip (..), Found (..), Place (..), Revision (..), allChips, ceilingOf)
 import Wire
 
 -- | A response's JSON, pinned. Decoded as UTF-8, since labels have emoji.
@@ -39,19 +39,22 @@ spec :: Spec
 spec = do
     describe "responses the frontend reads" $ do
         it "the session and user ids" $ goldenJSON "ids-response" (SessionId UUID.nil, someone)
-        it "restaurants" $ goldenJSON "restaurants-response" (RestaurantsResponse [pho, fishStore] [restaurantId pho] [Patio, Veggie] (Just "ramen") (ceilingOf 30) 5000 50000)
+        it "restaurants" $ goldenJSON "restaurants-response" (RestaurantsResponse [pho, fishStore] [restaurantId pho] [Patio, Veggie] (Just "ramen") (ceilingOf 30) 5000 50000 (Revision 2) True)
         it "a decision" $ goldenJSON "decision-response" (DecisionResponse [restaurantId pho] [restaurantId fishStore] everyStatus)
         it "undoing a swipe" $ goldenJSON "undo-response" [UndoResponse True (DecisionResponse [] [restaurantId fishStore] everyStatus), UndoResponse False (DecisionResponse [restaurantId pho] [] everyStatus)]
-        it "who's in the session" $ goldenJSON "presence-response" (PresenceResponse everyStatus [restaurantId pho] 10)
+        it "who's in the session" $ goldenJSON "presence-response" (PresenceResponse everyStatus [restaurantId pho] 10 (Revision 2) 1)
         it "the lobby" $ goldenJSON "lobby-response" [Lobby [] False Nothing Nothing Nothing, Lobby allChips True (Just fernwood) (Just "ramen") (ceilingOf 30)]
         it "place lookups" $ goldenJSON "places-response" [Found fernwood "Fernwood, Victoria, BC, Canada"]
+        it "changing the vibe while swiping" $ goldenJSON "wanted-response" (WantedResponse [Patio] (Just "ramen") (ceilingOf 30) (Revision 2))
         it "errors" $ goldenJSON "error-response" (ErrorResponse "Unknown user")
 
     describe "requests the frontend sends" $ do
         it "restaurants, with a location and searching further" $
-            "restaurants-request" `decodesTo` RestaurantsRequest someone (Just (Loc 48.43 (-123.35))) (Just 5000)
+            "restaurants-request" `decodesTo` RestaurantsRequest someone (Just (Loc 48.43 (-123.35))) (Just 5000) False
         it "restaurants, without a location" $
-            "restaurants-request-without-location" `decodesTo` RestaurantsRequest someone Nothing Nothing
+            "restaurants-request-without-location" `decodesTo` RestaurantsRequest someone Nothing Nothing False
+        it "restaurants, asking for more" $
+            "restaurants-request-for-more" `decodesTo` RestaurantsRequest someone (Just (Loc 48.43 (-123.35))) Nothing True
         it "a decision" $ "decision-request" `decodesTo` DecisionRequest someone (restaurantId pho) True
         it "undoing a swipe" $ "undo-request" `decodesTo` UndoRequest someone (restaurantId pho)
         it "a heartbeat" $ "presence-request" `decodesTo` PresenceRequest someone

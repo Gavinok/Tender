@@ -72,6 +72,7 @@ closing = case _ of
   MatchesSheet -> ToggleMatches
   SessionSheet -> ToggleSession
   DetailsSheet -> ToggleDetails
+  VibeEditor _ -> CancelEdit
 
 -- | Initial state of the app
 init :: Model
@@ -86,7 +87,7 @@ update model message = map (map run) (step model message)
 step :: Model -> Message -> Updated
 step model = case model, _ of
   _, FailedToLoad e -> ServerError e /\ []
-  _, KeyPressed key -> maybe (model /\ []) (step model) (keyMessage model key)
+  _, KeyPressed key -> maybe (model /\ []) (step model) $ keyMessage model key
   _, Retry -> model /\ [ Reload ]
   _, NewSession -> model /\ [ ConfirmNewSession ]
   _, DetermineSession -> model /\ [ OpenSession ]

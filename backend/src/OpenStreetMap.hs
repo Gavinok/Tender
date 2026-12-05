@@ -13,12 +13,12 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Fetch (FetchError, fetchJSON)
 import Network.HTTP.Simple (parseRequest_, setRequestBodyURLEncoded, setRequestHeaders)
-import Provider (Provider (..))
+import Provider (Provider (..), onePage)
 import Restaurant (Loc (..), Restaurant (..), RestaurantId (..), Source (..), metres)
 import Vibe (Search (..))
 
 openStreetMap :: Provider
-openStreetMap = Provider "OpenStreetMap" $ \s -> searchOverpass (searchLoc s) (searchInner s) (searchRadius s)
+openStreetMap = Provider "OpenStreetMap" $ \s -> onePage <$> searchOverpass (searchLoc s) (searchInner s) (searchRadius s)
 
 -- | The 20 nearest named restaurants between the inner radius (0 for none) and the radius, in metres
 searchOverpass :: Loc -> Double -> Double -> IO (Either FetchError [Restaurant])

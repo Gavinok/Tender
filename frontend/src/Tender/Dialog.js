@@ -45,22 +45,40 @@ const keepInside = (event, dialog) => {
   (event.shiftKey ? last : first).focus();
 };
 
+/**
+ * Whether a dialog other than the one shown has appeared. The page may
+ * reuse the dialog's element when one takes another's place, e.g. the QR
+ * code or the vibe editor over the session sheet, so a new label counts as
+ * a new dialog.
+ * @param {Element | null} dialog
+ * @param {Element | null} shown
+ * @param {string | null} shownLabel
+ * @returns {boolean}
+ */
+const appeared = (dialog, shown, shownLabel) =>
+  dialog !== null && (dialog !== shown || dialog.getAttribute("aria-label") !== shownLabel);
+
 /** @returns {void} */
 export const watch = () => {
   /** @type {Element | null} */
   let shown = null;
+  /** @type {string | null} */
+  let shownLabel = null;
   /** @type {Element | null} */
   let opener = null;
 
   new MutationObserver(() => {
     const dialog = openDialog();
-    if (dialog !== null && shown === null) {
-      opener = document.activeElement;
-      moveInto(dialog);
+    if (appeared(dialog, shown, shownLabel)) {
+      if (shown === null) {
+        opener = document.activeElement;
+      }
+      moveInto(/** @type {Element} */ (dialog));
     } else if (dialog === null && shown !== null && opener instanceof HTMLElement && opener.isConnected) {
       opener.focus();
     }
     shown = dialog;
+    shownLabel = dialog?.getAttribute("aria-label") ?? null;
   }).observe(document.body, { childList: true, subtree: true });
 
   document.addEventListener("keydown", (event) => {

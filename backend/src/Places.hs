@@ -5,6 +5,9 @@ module Places (
     googlePlaces,
     searchNearby,
     searchText,
+    pageUntilNew,
+    enoughNew,
+    parsePage,
     ringCircles,
     inRing,
     rankFor,
@@ -44,24 +47,75 @@ import Network.HTTP.Simple (
     setRequestPath,
     setRequestQueryString,
  )
-import Provider (Provider (..))
-import Restaurant (Author (..), Loc (..), Photo (..), PhotoSource (..), Price (..), PriceRange (..), Restaurant (..), Review (..), Source (..), Summary (..), maxMoreCategories, metres)
+import Provider (Provider (..), Searched (..))
+import Restaurant (Author (..), Loc (..), Photo (..), PhotoSource (..), Price (..), PriceRange (..), Restaurant (..), RestaurantId, Review (..), Source (..), Summary (..), maxMoreCategories, metres)
 import Text.Read (readMaybe)
-import Vibe (Ceiling, Chip, Found (..), Place (..), Search (..), allChips, chipFields, chipId, fitsUnder, priceLevels, queryTerms, wantsOpenNow)
+import Vibe (Ceiling, Chip, Found (..), More (..), Place (..), Search (..), allChips, chipFields, chipId, fitsUnder, priceLevels, queryTerms, wantsOpenNow)
 
 newtype PlacesKey = PlacesKey BS.ByteString
 
--- | The most popular places nearby, or a text search when the group picked a vibe
+{- | The most popular places nearby, or a text search when the group picked a
+vibe.
+
+A vibe's search fetches more pages while too few of its places are new to
+the person searching, as after a change of vibe they've often seen most of
+them, and asking for more carries on with its next page. Nearby search
+doesn't page, so more after it comes from pages of popular restaurants,
+which were mostly different places when tried in Victoria.
+-}
 googlePlaces :: PlacesKey -> Provider
-googlePlaces key = Provider "Google Places" $ \(Search l chips radius inner wanted most) ->
-    let search centre r =
-            if null chips && isNothing wanted && isNothing most
-                then searchNearby key centre r
-                else searchText key centre wanted most chips r
-     in fmap (rankFor chips . filter (maybe (const True) fitsUnder most))
-            <$> if inner <= 0
-                then search l radius
-                else ringSearch l inner radius search
+googlePlaces key = Provider "Google Places" $ \(Search l chips radius inner wanted most decided pages from) ->
+    let fits = maybe (const True) fitsUnder most
+        anyVibe = not (null chips && isNothing wanted && isNothing most)
+        vibe = TextSearch (queryTerms wanted chips) (wantsOpenNow chips) most
+        pagesOf q start = pageUntilNew fits decided pages start (searchText key l radius q)
+        search centre r =
+            if anyVibe
+                then fmap fst <$> searchText key centre r vibe Nothing
+                else searchNearby key centre r
+        found = case from of
+            Just (More start)
+                | anyVibe -> pagesOf vibe start
+                | otherwise -> pagesOf popular start
+            Nothing
+                | inner > 0 -> fmap (\rs -> Searched rs 0 Nothing) <$> ringSearch l inner radius search
+                | anyVibe -> pagesOf vibe Nothing
+                | otherwise -> fmap (\rs -> Searched rs 0 (Just (More Nothing))) <$> searchNearby key l radius
+     in fmap (\s -> s{searchedPlaces = rankFor chips (filter fits (searchedPlaces s))}) <$> found
+
+-- | What a text search asks Google for: the words, whether only places open now, and the price ceiling
+data TextSearch = TextSearch Text Bool (Maybe Ceiling)
+    deriving stock (Show)
+
+{- | More after the nearby search's 20, when there's no vibe. Without
+includedType this query comes back with nothing.
+-}
+popular :: TextSearch
+popular = TextSearch "popular restaurants" False Nothing
+
+-- | How many new places a search looks for before it stops fetching pages
+enoughNew :: Int
+enoughNew = 8
+
+{- | Fetch pages, starting from the given page's token (Nothing for the
+first), until enough of the places that fit are ones not decided on, there
+are no more pages, or the given number of pages is reached. Says where to
+carry on from, if there are more. A page after the first that fails ends
+it with what was found so far, to try that page again next time.
+-}
+pageUntilNew :: (Restaurant -> Bool) -> Set.Set RestaurantId -> Int -> Maybe Text -> (Maybe Text -> IO (Either FetchError ([Restaurant], Maybe Text))) -> IO (Either FetchError Searched)
+pageUntilNew fits decided pages start fetch = fetch start >>= either (pure . Left) (fmap Right . go 1 [])
+  where
+    go fetched sofar (rs, next) =
+        let found = nubBy (\a b -> restaurantId a == restaurantId b) (sofar <> rs)
+            new = length (filter (\r -> fits r && restaurantId r `Set.notMember` decided) found)
+         in case next of
+                Just token
+                    | new < enoughNew && fetched < pages ->
+                        fetch (Just token) >>= \case
+                            Right page -> go (fetched + 1) found page
+                            Left _ -> pure (Searched found fetched (Just (More (Just token))))
+                _ -> pure (Searched found (fetched - 1) (More . Just <$> next))
 
 {- | Places Google confirms have every chosen chip first, and ones it says
 lack one last. A place Google is silent about stays in between, since it
@@ -155,24 +209,34 @@ searchNearby key l radius = do
             , "locationRestriction" .= object ["circle" .= object ["center" .= l, "radius" .= radius]]
             ]
 
--- | Up to 20 places matching the vibe within the radius in metres
-searchText :: PlacesKey -> Loc -> Maybe Text -> Maybe Ceiling -> [Chip] -> Double -> IO (Either FetchError [Restaurant])
-searchText key l wanted most chips radius = do
+{- | A page of up to 20 places matching the vibe within the radius in metres,
+and the token for the next page if there is one. Google gives up to three
+pages; a next page's request must otherwise be the same as the first's.
+-}
+searchText :: PlacesKey -> Loc -> Double -> TextSearch -> Maybe Text -> IO (Either FetchError ([Restaurant], Maybe Text))
+searchText key l radius (TextSearch query openNow most) token = do
     now <- getCurrentTime
-    fetchJSON searchTimeout (parsePlaces now)
-        $ withKey key [("X-Goog-FieldMask", fieldMask)]
+    fetchJSON searchTimeout (parsePage now)
+        $ withKey key [("X-Goog-FieldMask", fieldMask <> ",nextPageToken")]
         $ setRequestBodyJSON body
         $ parseRequest_ "POST https://places.googleapis.com/v1/places:searchText"
   where
     body =
         object $
-            [ "textQuery" .= queryTerms wanted chips
+            [ "textQuery" .= query
+            , -- Some queries find nothing without it
+              "includedType" .= ("restaurant" :: Text)
             , "pageSize" .= (20 :: Int)
             , -- Text search can only be restricted to a rectangle: the box around the circle
               "locationRestriction" .= object ["rectangle" .= boxAround l radius]
-            , "openNow" .= wantsOpenNow chips
+            , "openNow" .= openNow
             ]
                 <> ["priceLevels" .= priceLevels c | Just c <- [most]]
+                <> ["pageToken" .= t | Just t <- [token]]
+
+-- | A page of places, and the token for the next if there is one
+parsePage :: UTCTime -> Value -> AT.Parser ([Restaurant], Maybe Text)
+parsePage now v = (,) <$> parsePlaces now v <*> withObject "SearchTextResponse" (.:? "nextPageToken") v
 
 -- | The rectangle around a circle of the given radius in metres
 boxAround :: Loc -> Double -> Value

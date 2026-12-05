@@ -1,6 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 
-module User (User (..), UserId (..), SessionId (..), newUserId, newSessionId, sessionFromText, userFromText, userIdText) where
+module User (User (..), UserId (..), SessionId (..), newUserId, newSessionId, sessionFromText, sessionIdText, userFromText, userIdText) where
 
 import Data.Aeson (FromJSON, ToJSON)
 import Data.Text (Text)
@@ -28,6 +28,9 @@ newSessionId = SessionId <$> nextRandom
 
 sessionFromText :: Text -> Maybe SessionId
 sessionFromText = fmap SessionId . UUID.fromText
+
+sessionIdText :: SessionId -> Text
+sessionIdText (SessionId s) = UUID.toText s
 
 userIdText :: UserId -> Text
 userIdText (UserId u) = UUID.toText u

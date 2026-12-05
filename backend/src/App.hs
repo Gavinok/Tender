@@ -15,7 +15,8 @@ import Control.Concurrent.Async (async, link)
 import Control.Exception (SomeException, try)
 import Control.Monad (forever, unless)
 import Control.Monad.IO.Class (liftIO)
-import Data.Maybe (fromMaybe)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text qualified as T
 import Data.Word (Word64)
 import Database.SQLite.Simple (Connection, withImmediateTransaction)
@@ -66,16 +67,16 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Db
 import Fetch (FetchError)
-import Limits (Counter, Limit (..), Recent, newCounter, newRecent, remember, seenRecently, trySpend)
+import Limits (Counter, Limit (..), Recent, chargeNow, newCounter, newRecent, remaining, remember, seenRecently, trySpend)
 import Log (LogFormat (..), Logger, Severity (..), newLogger)
 import OpenStreetMap (openStreetMap)
 import Places
-import Presence (Presence, dealtNow, lookupAll, newPresence, nextHeartbeatFor, people, pruneStale, seenNow)
-import Provider (Provider (..), searchWithFallback)
+import Presence (Deal (..), Presence, Seen (..), dealtNow, lookupAll, newPresence, nextHeartbeatFor, people, pruneStale, seenNow)
+import Provider (Provider (..), Searched (..), searchWithFallback)
 import Restaurant (Restaurant, RestaurantId (..))
 import Restaurant qualified as R
 import User qualified as U
-import Vibe (Found, Search (..), ceilingOf, chipFromId, craving, maxRadius)
+import Vibe (Found, More, Revision, Search (..), ceilingOf, chipFromId, craving, maxRadius)
 import Wire
 import Yelp (YelpKey (..), yelp)
 
@@ -94,7 +95,14 @@ data Env = Env
     -- ^ Who in each session was heard from lately, and what they were shown
     , envFindPlaces :: Maybe (Text -> IO (Either FetchError [Found]))
     -- ^ Looks up where the group says they're eating; needs a Google key
+    , envMore :: IORef (Map.Map U.UserId Carry)
+    -- ^ Where each person's search carries on from when they ask for more
     }
+
+{- | Where a person's last search left off, and the vibe's revision and the
+radius it was for. Asking for more after either changed finds nothing.
+-}
+data Carry = Carry Revision Double More
 
 {- | Caps on what costs money. The site-wide daily caps are the hard stop on
 cost, since one person can spread requests across addresses; the hourly
@@ -111,7 +119,13 @@ data Limits = Limits
     -- ^ Places our searches returned lately; photos are only served for these
     , heartbeatsPerUser :: Counter
     -- ^ Presence heartbeats, by user id: people on the same wifi share an address
+    , vibeChangesPerSession :: Counter
+    -- ^ Changing the vibe while swiping, by session: each change is a new search for everyone
     }
+
+-- | Pages a search may fetch beyond the first; Google gives three at most
+maxMorePages :: Int
+maxMorePages = 2
 
 -- | Read from TENDER_MAX_SEARCHES_PER_DAY and TENDER_MAX_PHOTOS_PER_DAY, or defaults
 newLimits :: IO Limits
@@ -135,6 +149,7 @@ newLimitsWith searches photos = do
         <*> newRecent (6 * hour)
         -- One every 10 seconds is expected; this allows bursts
         <*> newCounter (Limit 60 30)
+        <*> newCounter (Limit hour 3)
 
 {- | Spend from a visitor's and the site's allowance. Says why not when
 either has run out.
@@ -225,24 +240,28 @@ server = do
     initDb dbPath
     pool <- openPool dbPath
     presence <- newPresence
-    pruneHourly logAt pool presence
+    more <- newIORef Map.empty
+    pruneHourly logAt pool presence more
     limits <- newLimits
     scotty port $ do
         -- Cloud Run logs every request itself, so only log them here locally
         unless (format == Just "json") $ middleware logStdout
-        app (Env pool providers placesKey static limits logAt presence (findPlaces <$> placesKey))
+        app (Env pool providers placesKey static limits logAt presence (findPlaces <$> placesKey) more)
 
 {- | Delete sessions older than a day, every hour, so the database (in
 memory on Cloud Run) doesn't grow for as long as the server runs. Should
 the thread die anyway, the server goes down with it rather than carrying
 on without pruning.
 -}
-pruneHourly :: Logger -> DbPool -> Presence -> IO ()
-pruneHourly logAt pool presence = link =<< async (forever prune)
+pruneHourly :: Logger -> DbPool -> Presence -> IORef (Map.Map U.UserId Carry) -> IO ()
+pruneHourly logAt pool presence more = link =<< async (forever prune)
   where
     prune = do
         threadDelay (60 * 60 * 1000000)
         pruneStale (60 * 60) presence
+        -- Where searches left off, for people still about
+        (_, about) <- lookupAll presence
+        atomicModifyIORef' more (\m -> (Map.restrictKeys m (Map.keysSet about), ()))
         result <- try (withConn pool (`pruneOlderThan` (24 * 60 * 60)))
         either (\e -> logAt Error ("Pruning failed: " ++ show (e :: SomeException))) pure result
 
@@ -257,11 +276,13 @@ numberSetting name def = do
         Just v -> maybe (die (name ++ " should be a whole number, not " ++ show v)) pure (readMaybe v)
 
 -- | Messages the frontend shows as they are, named so the tests check the same words
-visitorLimitReached, siteLimitReached, sessionFull, noLocationYet :: Text
+visitorLimitReached, siteLimitReached, sessionFull, noLocationYet, vibeChangedTooOften, notSwipingYet :: Text
 visitorLimitReached = "You've hit Tender's limit for now. Try again in an hour."
 siteLimitReached = "Tender has hit its daily limit. Try again tomorrow."
 sessionFull = "This session is full"
 noLocationYet = "Nobody else in this session has shared their location yet."
+vibeChangedTooOften = "The vibe has changed a lot lately. Try again in a while."
+notSwipingYet = "Nobody has started swiping yet, so the vibe is still open in the lobby."
 
 -- | Respond with an error status and a message the frontend can show
 errorResponse :: Status -> Text -> ActionM ()
@@ -356,10 +377,11 @@ app env = do
                 ok <- liftIO $ trySpend (heartbeatsPerUser (envLimits env)) (U.userIdText uid) 1
                 unless ok $ errorResponse status429 "Too many heartbeats" >> finish
                 liftIO $ seenNow (envPresence env) uid
-                (members, matches) <- liftIO $ db $ \c -> (,) <$> sessionMembers c (U.session u) <*> matchesFor c u
+                (members, matches, rev) <- liftIO $ db $ \c -> (,,) <$> sessionMembers c (U.session u) <*> matchesFor c u <*> vibeRev c (U.session u)
+                changesLeft <- liftIO $ remaining (vibeChangesPerSession (envLimits env)) (U.sessionIdText (U.session u))
                 (now, seenBy) <- liftIO $ lookupAll (envPresence env)
                 let everyone = people now uid members seenBy
-                json (PresenceResponse everyone matches (nextHeartbeatFor everyone))
+                json (PresenceResponse everyone matches (nextHeartbeatFor everyone) rev changesLeft)
 
     -- The session's vibe chips, and whether swiping has started and locked them
     get "/api/vibe/:session" $ do
@@ -394,6 +416,34 @@ app env = do
             (_, Nothing) -> errorResponse status400 "Not a price on offer"
             (Just s, Just most) -> spendWrite env >> liftIO (db $ \c -> setCeiling c s most >> lobbyState c s) >>= json
 
+    -- Changing the vibe while swiping: everyone's next search uses it. Each
+    -- change is a new search for everyone, so a session gets a few an hour.
+    post "/api/wanted/:session" $ do
+        sessionText <- pathParam "session"
+        WantedRequest ids typed dollars <- jsonData
+        case (U.sessionFromText sessionText, traverse chipFromId ids, craving typed, traverse ceilingOf dollars) of
+            (Nothing, _, _, _) -> errorResponse status400 "Invalid session"
+            (_, Nothing, _, _) -> errorResponse status400 "Unknown vibe"
+            (_, _, Left why, _) -> errorResponse status400 why
+            (_, _, _, Nothing) -> errorResponse status400 "Not a price on offer"
+            (Just s, Just chips, Right wanted, Just most) -> do
+                -- Before anyone swipes, the lobby's own setters change it
+                (_, started) <- liftIO $ db (`getVibe` s)
+                unless started $ errorResponse status409 notSwipingYet >> finish
+                -- The same vibe again costs nothing: it doesn't count as a
+                -- change, so nobody searches again
+                now@(Wanted nowChips nowCraving nowCeiling nowRev) <- liftIO $ db $ \c -> currentWanted c s
+                if sameWanted chips wanted most now
+                    then json (WantedResponse nowChips nowCraving nowCeiling nowRev)
+                    else do
+                        -- The visitor's limit first, so a refusal there doesn't
+                        -- use up one of the session's changes
+                        spendWrite env
+                        ok <- liftIO $ trySpend (vibeChangesPerSession (envLimits env)) (U.sessionIdText s) 1
+                        unless ok $ errorResponse status429 vibeChangedTooOften >> finish
+                        (_, Wanted storedChips storedCraving storedCeiling rev) <- liftIO $ db $ \c -> changeWanted c s chips wanted most
+                        json (WantedResponse storedChips storedCraving storedCeiling rev)
+
     -- Where the group is eating, shared and locked like the vibe
     post "/api/place/:session" $ do
         sessionText <- pathParam "session"
@@ -424,18 +474,18 @@ app env = do
 
     -- Restaurants near the session's location, fresh for each person
     post "/api/restaurants" $ do
-        RestaurantsRequest uid here wider <- jsonData
+        RestaurantsRequest uid here wider wantMore <- jsonData
         known <- liftIO $ db $ \c -> getUser c uid
         case known of
             Nothing -> errorResponse status404 "Unknown user"
             Just u -> do
                 -- One transaction, so these all come from the same moment. It writes
                 -- (the location, a wider radius), so it takes the write lock up front.
-                (located, (chips, _), (wanted, most), radius, decided) <- liftIO $ db $ \c -> withImmediateTransaction c $ do
+                (located, (chips, _), (wanted, most), radius, (decided, rev)) <- liftIO $ db $ \c -> withImmediateTransaction c $ do
                     let s = U.session u
                     l <- sessionLocation c s here
                     radius <- maybe (sessionRadius c s) (widenSearch c s) wider
-                    (l,,,radius,) <$> getVibe c s <*> ((,) <$> getCraving c s <*> getCeiling c s) <*> decidedBy c uid
+                    (l,,,radius,) <$> getVibe c s <*> ((,) <$> getCraving c s <*> getCeiling c s) <*> ((,) <$> decidedBy c uid <*> vibeRev c s)
                 l <- maybe (errorResponse status409 noLocationYet >> finish) pure located
                 -- Searching further only needs the ring outside what the person saw
                 let inner = maybe 0 (min radius) wider
@@ -443,19 +493,43 @@ app env = do
                 -- Searching further makes six Google calls
                 let cost = if inner > 0 then 6 else 1
                     limits = envLimits env
+                    respond rs others more = json (RestaurantsResponse rs others chips wanted most radius maxRadius rev more)
+                -- More carries on from this person's last search, if it was
+                -- for the same vibe and radius; otherwise there's no more
+                from <-
+                    if wantMore && isNothing wider
+                        then do
+                            carried <- liftIO $ Map.lookup uid <$> readIORef (envMore env)
+                            case carried of
+                                Just (Carry r d m) | r == rev && d == radius -> pure (Just m)
+                                _ -> liftIO (db (`othersLiked` u)) >>= \others -> respond [] others False >> finish
+                        else pure Nothing
                 refused <- liftIO $ allowed (searchesPerVisitor limits) (searchesToday limits) visitor cost
-                found <- case refused of
-                    Just why -> errorResponse status429 why >> finish
-                    Nothing -> liftIO $ searchWithFallback (envLog env Warning) (envProviders env) (Search l chips radius inner wanted most)
+                maybe (pure ()) (\why -> errorResponse status429 why >> finish) refused
+                -- A search may fetch more pages, each another call, so only as
+                -- many as the visitor and the site have left
+                extra <- liftIO $ min maxMorePages <$> (min <$> remaining (searchesPerVisitor limits) visitor <*> remaining (searchesToday limits) "site")
+                -- More leaves out what this person was already shown, too
+                shownBefore <- if isJust from then liftIO $ maybe Set.empty (fromMaybe Set.empty . deck) . Map.lookup uid . snd <$> lookupAll (envPresence env) else pure Set.empty
+                let skip = Set.fromList decided <> shownBefore
+                found <- liftIO $ searchWithFallback (envLog env Warning) (envProviders env) (Search l chips radius inner wanted most skip (1 + extra) from)
                 case found of
                     Nothing -> errorResponse status502 "Couldn't get restaurants from any source"
-                    Just rs -> do
+                    Just (Searched rs pages next) -> do
+                        liftIO $ do
+                            -- Already made, so counted even if another request
+                            -- used up what was left meanwhile
+                            chargeNow (searchesPerVisitor limits) visitor pages
+                            chargeNow (searchesToday limits) "site" pages
+                            atomicModifyIORef' (envMore env) (\m -> (Map.alter (const (Carry rev radius <$> next)) uid m, ()))
                         liftIO $ remember (recentPlaces (envLimits env)) (map R.restaurantId rs)
                         others <- liftIO $ db $ \c -> othersLiked c u
                         -- Leaving out ones this person already decided on, e.g. before a reload
-                        let shown = likedFirst (Set.fromList others) (filter ((`Set.notMember` Set.fromList decided) . R.restaurantId) rs)
-                        liftIO $ dealtNow (envPresence env) uid (map R.restaurantId shown)
-                        json (RestaurantsResponse shown others chips wanted most radius maxRadius)
+                        let shown = likedFirst (Set.fromList others) (filter ((`Set.notMember` skip) . R.restaurantId) rs)
+                        -- A new search's cards replace the ones held, which the
+                        -- frontend drops; more and a wider search's go behind them
+                        liftIO $ dealtNow (envPresence env) uid (if wantMore || isJust wider then MoreCards else NewDeck) (map R.restaurantId shown)
+                        respond shown others (isJust next)
 
     -- Redirects to the photo with the given resource name, so the key stays here
     get "/api/photo" $ do

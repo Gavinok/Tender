@@ -2,6 +2,7 @@
     "ceiling": 30,
     "craving": "ramen",
     "maxRadius": 50000,
+    "more": true,
     "othersLiked": [
         "ChIJ1"
     ],
@@ -87,6 +88,7 @@
             "url": null
         }
     ],
+    "rev": 2,
     "vibe": [
         {
             "id": "patio",

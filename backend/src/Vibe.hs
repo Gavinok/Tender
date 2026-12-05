@@ -1,11 +1,13 @@
 -- | Vibe chips a group picks in the lobby, and what each means for the search
-module Vibe (Chip (..), Search (..), Place (..), Found (..), Ceiling, ceilingOf, ceilingDollars, ceilings, priceLevels, fitsUnder, defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, wantsOpenNow, craving, maxCraving) where
+module Vibe (Chip (..), Search (..), More (..), Place (..), Found (..), Ceiling, Revision (..), ceilingOf, ceilingDollars, ceilings, priceLevels, fitsUnder, defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, wantsOpenNow, craving, maxCraving) where
 
 import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.=))
 import Data.Maybe (mapMaybe)
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Restaurant (Loc (..), PriceRange (..), Restaurant (priceRange))
+import Database.SQLite.Simple.FromField (FromField)
+import Restaurant (Loc (..), PriceRange (..), Restaurant (priceRange), RestaurantId)
 
 -- | Where the group is eating, when they've said rather than use their locations
 data Place = Place
@@ -61,8 +63,23 @@ data Search = Search
     -- ^ What the group typed they're in the mood for, e.g. "ramen"
     , searchCeiling :: Maybe Ceiling
     -- ^ The most a meal can cost a person
+    , searchDecided :: Set RestaurantId
+    -- ^ Places the person searching has already decided on
+    , searchPages :: Int
+    {- ^ The most pages of results a source may fetch. A source that can page
+    fetches more only while too few of the places are new to the person.
+    -}
+    , searchFrom :: Maybe More
+    -- ^ Where an earlier search left off, when asked for more; Nothing for a new search
     }
     deriving stock (Show)
+
+{- | Where a search carries on from when asked for more places at the same
+radius: the token for the next page of the source's search for more, or
+Nothing for that search's first page
+-}
+newtype More = More (Maybe Text)
+    deriving stock (Eq, Show)
 
 -- | Where a session's search starts, in metres
 defaultRadius :: Double
@@ -147,6 +164,13 @@ chipFields = \case
     Drinks -> ["servesCocktails", "servesBeer", "servesWine"]
     Brunch -> ["servesBrunch"]
     _ -> []
+
+{- | How many times the vibe has changed while swiping. Kept apart from the
+other numbers about a session, such as radii and counts.
+-}
+newtype Revision = Revision Int
+    deriving stock (Eq, Ord, Show)
+    deriving newtype (ToJSON, FromField)
 
 {- | The most a meal can cost a person, in dollars of the place's own
 currency. Only the amounts the lobby offers, which follow Google's own

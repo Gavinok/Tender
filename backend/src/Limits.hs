@@ -5,9 +5,13 @@ module Limits (
     Limit (..),
     Usage,
     spend,
+    charge,
+    left,
     Counter,
     newCounter,
     trySpend,
+    chargeNow,
+    remaining,
     Recent,
     newRecent,
     remember,
@@ -48,6 +52,21 @@ spend (Limit window most) now key cost usage =
   where
     fresh (started, _) = addUTCTime window started > now
 
+{- | Count cost already incurred against a key's allowance at the given
+time, even past its limit: a call that was made was paid for, so the next
+request should see it
+-}
+charge :: Limit -> UTCTime -> Text -> Int -> Usage -> Usage
+charge (Limit window _) now key cost usage =
+    let current = Map.filter (\(started, _) -> addUTCTime window started > now) usage
+     in Map.insert key (maybe (now, cost) (\(started, used) -> (started, used + cost)) (Map.lookup key current)) current
+
+-- | How much of a key's allowance is left at the given time
+left :: Limit -> UTCTime -> Text -> Usage -> Int
+left (Limit window most) now key usage = case Map.lookup key usage of
+    Just (started, used) | addUTCTime window started > now -> max 0 (most - used)
+    _ -> most
+
 -- | A limit and the usage counted against it
 data Counter = Counter Limit (IORef Usage)
 
@@ -59,6 +78,18 @@ trySpend :: Counter -> Text -> Int -> IO Bool
 trySpend (Counter l ref) key cost = do
     now <- getCurrentTime
     atomicModifyIORef' ref (\usage -> let (ok, usage') = spend l now key cost usage in (usage', ok))
+
+-- | Count cost already incurred against the key's allowance now
+chargeNow :: Counter -> Text -> Int -> IO ()
+chargeNow (Counter l ref) key cost = do
+    now <- getCurrentTime
+    atomicModifyIORef' ref (\usage -> (charge l now key cost usage, ()))
+
+-- | How much of the key's allowance is left now, without spending any
+remaining :: Counter -> Text -> IO Int
+remaining (Counter l ref) key = do
+    now <- getCurrentTime
+    left l now key <$> readIORef ref
 
 {- | Ids seen in the last few hours, with when each was last seen. Used to
 only serve photos of places our own searches returned.
