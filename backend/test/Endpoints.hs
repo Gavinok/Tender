@@ -24,16 +24,20 @@ import Fetch (FetchError)
 import Fixtures
 import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
-import Provider (Provider (..))
+import Provider (Provider (..), Searched (..), onePage)
 import Restaurant
-import Vibe (Chip (..), Found (..), Place (..), Revision (..), ceilingOf)
+import Vibe (Chip (..), Found (..), Place (..), Revision (..), Search (..), ceilingOf)
 import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), WantedResponse (..))
 
 -- | Always finds the same two places, without calling anyone
 fake :: Provider
-fake = Provider "Fake" (const (pure (Right [place "p1", place "p2"])))
+fake = Provider "Fake" (const (pure (onePage (Right [place "p1", place "p2"]))))
   where
     place i = plain Google i (Loc 48.43 (-123.35))
+
+-- | Fetches every page it's allowed, each another paid call
+pager :: Provider
+pager = Provider "Pager" (\s -> pure (Right (Searched [plain Google "p1" (Loc 48.43 (-123.35))] (searchPages s - 1))))
 
 -- | A fresh database file, so each test starts empty
 freshDb :: IO FilePath
@@ -68,12 +72,15 @@ kelowna :: Place
 kelowna = Place "Kelowna" (Loc 49.88 (-119.49))
 
 appLooking :: Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
-appLooking searchCap photoCap static lookup' = do
+appLooking = appFrom fake
+
+appFrom :: Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
+appFrom source searchCap photoCap static lookup' = do
     db <- freshDb
     limits <- newLimitsWith searchCap photoCap
     pool <- openPool db
     presence <- newPresence
-    application (Env pool [fake] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup')
+    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup')
 
 app :: IO Application
 app = appWith 1000 1000 Nothing
@@ -334,6 +341,16 @@ spec = do
             (_, u) <- joined
             _ <- search u
             get "/api/photo?name=places/p1/photos/x" `shouldRespondWith` 429
+
+    -- Five searches today: the first may fetch two more pages, the second
+    -- only the one left, and then there are none
+    with (appFrom pager 5 0 Nothing Nothing) $
+        it "counts each extra page as a search, and offers only as many as are left" $
+            do
+                (_, u) <- joined
+                search u `shouldRespondWith` 200
+                search u `shouldRespondWith` 200
+                search u `failsWith` (429, siteLimitReached)
 
     -- hspec-wai always says a body is 0 bytes long, so these set the length themselves
     describe "request bodies" $

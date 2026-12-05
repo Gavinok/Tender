@@ -71,7 +71,7 @@ import Log (LogFormat (..), Logger, Severity (..), newLogger)
 import OpenStreetMap (openStreetMap)
 import Places
 import Presence (Presence, dealtNow, lookupAll, newPresence, nextHeartbeatFor, people, pruneStale, seenNow)
-import Provider (Provider (..), searchWithFallback)
+import Provider (Provider (..), Searched (..), searchWithFallback)
 import Restaurant (Restaurant, RestaurantId (..))
 import Restaurant qualified as R
 import User qualified as U
@@ -114,6 +114,10 @@ data Limits = Limits
     , vibeChangesPerSession :: Counter
     -- ^ Changing the vibe while swiping, by session: each change is a new search for everyone
     }
+
+-- | Pages a search may fetch beyond the first; Google gives three at most
+maxMorePages :: Int
+maxMorePages = 2
 
 -- | Read from TENDER_MAX_SEARCHES_PER_DAY and TENDER_MAX_PHOTOS_PER_DAY, or defaults
 newLimits :: IO Limits
@@ -476,16 +480,23 @@ app env = do
                 let cost = if inner > 0 then 6 else 1
                     limits = envLimits env
                 refused <- liftIO $ allowed (searchesPerVisitor limits) (searchesToday limits) visitor cost
-                found <- case refused of
-                    Just why -> errorResponse status429 why >> finish
-                    Nothing -> liftIO $ searchWithFallback (envLog env Warning) (envProviders env) (Search l chips radius inner wanted most)
+                maybe (pure ()) (\why -> errorResponse status429 why >> finish) refused
+                -- A vibe's search may fetch more pages, each another call, so
+                -- only as many as the visitor and the site have left
+                extra <- liftIO $ min maxMorePages <$> (min <$> remaining (searchesPerVisitor limits) visitor <*> remaining (searchesToday limits) "site")
+                let decidedSet = Set.fromList decided
+                found <- liftIO $ searchWithFallback (envLog env Warning) (envProviders env) (Search l chips radius inner wanted most decidedSet (1 + extra))
                 case found of
                     Nothing -> errorResponse status502 "Couldn't get restaurants from any source"
-                    Just rs -> do
+                    Just (Searched rs more) -> do
+                        liftIO $ do
+                            _ <- trySpend (searchesPerVisitor limits) visitor more
+                            _ <- trySpend (searchesToday limits) "site" more
+                            pure ()
                         liftIO $ remember (recentPlaces (envLimits env)) (map R.restaurantId rs)
                         others <- liftIO $ db $ \c -> othersLiked c u
                         -- Leaving out ones this person already decided on, e.g. before a reload
-                        let shown = likedFirst (Set.fromList others) (filter ((`Set.notMember` Set.fromList decided) . R.restaurantId) rs)
+                        let shown = likedFirst (Set.fromList others) (filter ((`Set.notMember` decidedSet) . R.restaurantId) rs)
                         liftIO $ dealtNow (envPresence env) uid (map R.restaurantId shown)
                         json (RestaurantsResponse shown others chips wanted most radius maxRadius rev)
 

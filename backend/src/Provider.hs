@@ -1,5 +1,5 @@
 -- | A source of restaurants, and trying several in order
-module Provider (Provider (..), searchWithFallback) where
+module Provider (Provider (..), Searched (..), onePage, searchWithFallback) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -9,24 +9,36 @@ import Vibe (Search (..))
 
 data Provider = Provider
     { providerName :: Text
-    , searchNear :: Search -> IO (Either FetchError [Restaurant])
+    , searchNear :: Search -> IO (Either FetchError Searched)
     -- ^ Sources that can't use the vibe search by location alone
     }
+
+-- | What a source found, and how many more pages than one it fetched to find it
+data Searched = Searched
+    { searchedPlaces :: [Restaurant]
+    , morePages :: Int
+    -- ^ Each is another paid call, so it's counted against the limits
+    }
+    deriving stock (Eq, Show)
+
+-- | Results from a source that answers in one page
+onePage :: Either FetchError [Restaurant] -> Either FetchError Searched
+onePage = fmap (`Searched` 0)
 
 {- | Results from the first provider that finds anything, logging each one
 that fails or comes back empty. Nothing when every provider failed, as
 opposed to Just [] when they answered but found nothing.
 -}
-searchWithFallback :: (String -> IO ()) -> [Provider] -> Search -> IO (Maybe [Restaurant])
+searchWithFallback :: (String -> IO ()) -> [Provider] -> Search -> IO (Maybe Searched)
 searchWithFallback warn providers l = go False providers
   where
     withDistance centre r = r{distance = Just (metres centre (location r))}
-    go answered [] = pure (if answered then Just [] else Nothing)
+    go answered [] = pure (if answered then Just (Searched [] 0) else Nothing)
     go answered (p : rest) = do
         found <- searchNear p l
         case found of
-            Right rs@(_ : _) -> pure (Just (map (withDistance (searchLoc l)) rs))
-            Right [] -> do
+            Right (Searched rs@(_ : _) more) -> pure (Just (Searched (map (withDistance (searchLoc l)) rs) more))
+            Right (Searched [] _) -> do
                 warn $ T.unpack (providerName p) ++ " found nothing near " ++ show l
                 go True rest
             Left e -> do

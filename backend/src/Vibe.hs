@@ -3,10 +3,11 @@ module Vibe (Chip (..), Search (..), Place (..), Found (..), Ceiling, Revision (
 
 import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.=))
 import Data.Maybe (mapMaybe)
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Database.SQLite.Simple.FromField (FromField)
-import Restaurant (Loc (..), PriceRange (..), Restaurant (priceRange))
+import Restaurant (Loc (..), PriceRange (..), Restaurant (priceRange), RestaurantId)
 
 -- | Where the group is eating, when they've said rather than use their locations
 data Place = Place
@@ -62,6 +63,12 @@ data Search = Search
     -- ^ What the group typed they're in the mood for, e.g. "ramen"
     , searchCeiling :: Maybe Ceiling
     -- ^ The most a meal can cost a person
+    , searchDecided :: Set RestaurantId
+    -- ^ Places the person searching has already decided on
+    , searchPages :: Int
+    {- ^ The most pages of results a source may fetch. A source that can page
+    fetches more only while too few of the places are new to the person.
+    -}
     }
     deriving stock (Show)
 

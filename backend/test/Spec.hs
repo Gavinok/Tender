@@ -5,6 +5,7 @@ module Main (main) where
 import Data.Aeson (Value (Array, Null, String), eitherDecode, object, toJSON)
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (Parser, Value (Object), parseEither)
+import Data.Bifunctor (first)
 import Data.ByteString.Lazy.Char8 qualified as L8
 import Data.Map.Strict qualified as Map
 import Data.String (IsString (..))
@@ -27,7 +28,7 @@ import Fixtures
 import OpenStreetMap (nearest, parseOverpass)
 import Places
 import Properties qualified
-import Provider (Provider (..), searchWithFallback)
+import Provider (Provider (..), Searched (..), onePage, searchWithFallback)
 import Restaurant
 import User
 import Vibe
@@ -104,7 +105,16 @@ foundResponse =
         ]
 
 provider :: Text -> Either FetchError [Restaurant] -> Provider
-provider n result = Provider n (const (pure result))
+provider n result = Provider n (const (pure (onePage result)))
+
+-- | Google's pages, by token: the first page has none
+pagesOf :: [[Text]] -> Maybe Text -> IO (Either FetchError ([Restaurant], Maybe Text))
+pagesOf pages token =
+    let n = maybe 0 (read . T.unpack) token
+        here = Loc 48.43 (-123.35)
+     in pure $ case drop n pages of
+            page : rest -> Right (map (\i -> plain Google i here) page, if null rest then Nothing else Just (T.pack (show (n + 1))))
+            [] -> Left (ParseError "no such page")
 
 main :: IO ()
 main = hspec $ do
@@ -214,16 +224,49 @@ main = hspec $ do
             map restaurantId (nearest (Loc 0 0) 2 [plain OpenStreetMap "far" (Loc 0.03 0), plain OpenStreetMap "near" (Loc 0.001 0), plain OpenStreetMap "mid" (Loc 0 0.01)])
                 `shouldBe` ["near", "mid"]
 
+    describe "pageUntilNew" $ do
+        -- FetchError has no Eq, so failures are compared as shown
+        let ids = either (Left . show) (\(Searched rs more) -> Right (map restaurantId rs, more))
+            twenty p = [p <> T.pack (show i) | i <- [1 .. 20 :: Int]]
+            three = [twenty "a", twenty "b", twenty "c"]
+            seen = Set.fromList (map RestaurantId (twenty "a" <> take 15 (twenty "b")))
+        it "stops at the first page when enough of it is new" $
+            ids <$> pageUntilNew (const True) Set.empty 3 (pagesOf three)
+                `shouldReturn` Right (map RestaurantId (twenty "a"), 0)
+        it "fetches more pages while too few places are new" $
+            -- Page two brings 5 new, short of 8; page three brings 20 more
+            fmap snd . ids <$> pageUntilNew (const True) seen 3 (pagesOf three) `shouldReturn` Right 2
+        it "fetches no more pages than it's allowed" $
+            fmap snd . ids <$> pageUntilNew (const True) seen 2 (pagesOf three) `shouldReturn` Right 1
+        it "counts only places that fit as new" $
+            fmap snd . ids <$> pageUntilNew ((/= "a") . T.take 1 . (\(RestaurantId t) -> t) . restaurantId) Set.empty 3 (pagesOf three) `shouldReturn` Right 1
+        it "stops when there are no more pages" $
+            ids <$> pageUntilNew (const True) seen 3 (pagesOf [twenty "a"]) `shouldReturn` Right (map RestaurantId (twenty "a"), 0)
+        it "keeps what it found when a later page fails" $
+            fmap snd . ids <$> pageUntilNew (const True) seen 3 (\t -> if t == Just "1" then pure (Left (ParseError "boom")) else pagesOf three t)
+                `shouldReturn` Right 1
+        it "fails when the first page does" $
+            ids <$> pageUntilNew (const True) Set.empty 3 (const (pure (Left (ParseError "boom")))) `shouldReturn` Left (show (ParseError "boom"))
+
+    describe "parsePage" $ do
+        let now = UTCTime (fromGregorian 2026 1 1) 0
+            page body = first (map restaurantId) <$> (eitherDecode body >>= parseEither (parsePage now))
+        it "reads the places and the next page's token" $
+            page "{\"places\": [{\"id\": \"ChIJ1\", \"displayName\": {\"text\": \"A\"}, \"location\": {\"latitude\": 1, \"longitude\": 2}}], \"nextPageToken\": \"tok\"}"
+                `shouldBe` Right ([RestaurantId "ChIJ1"], Just "tok")
+        it "has no token on the last page" $
+            page "{\"places\": []}" `shouldBe` Right ([], Nothing)
+
     describe "searchWithFallback" $ do
         let here = Loc 48.43 (-123.35)
             found = [plain OpenStreetMap "a" here]
-            search ps = searchWithFallback (const (pure ())) ps (Search here [] defaultRadius 0 Nothing Nothing)
+            search ps = fmap searchedPlaces <$> searchWithFallback (const (pure ())) ps (Search here [] defaultRadius 0 Nothing Nothing Set.empty 1)
         it "uses the first source that finds something" $
             search [provider "down" (Left (ParseError "boom")), provider "empty" (Right []), provider "osm" (Right found)]
                 `shouldReturn` Just [r{distance = Just 0} | r <- found]
         it "says how far each place is from the search" $ do
             let there = Loc 48.44 (-123.35)
-            result <- searchWithFallback (const (pure ())) [provider "osm" (Right [plain OpenStreetMap "a" there])] (Search here [] defaultRadius 0 Nothing Nothing)
+            result <- fmap searchedPlaces <$> searchWithFallback (const (pure ())) [provider "osm" (Right [plain OpenStreetMap "a" there])] (Search here [] defaultRadius 0 Nothing Nothing Set.empty 1)
             fmap (map (fmap round . distance)) result `shouldBe` Just [Just (1113 :: Int)]
         it "says nothing was found when a source answered with nothing" $
             search [provider "down" (Left (ParseError "boom")), provider "empty" (Right [])] `shouldReturn` Just []
