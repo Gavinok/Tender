@@ -41,6 +41,12 @@ fake = Provider "Fake" (const (pure (onePage (Right [place "p1", place "p2"]))))
 pager :: Provider
 pager = Provider "Pager" (\s -> pure (Right (Searched [plain Google "p1" (Loc 48.43 (-123.35))] (searchPages s - 1) Nothing)))
 
+-- | Finds p1 and p2 with no vibe, and p3 with one
+byVibe :: Provider
+byVibe = Provider "By vibe" $ \s -> pure (onePage (Right (if null (searchChips s) then [place "p1", place "p2"] else [place "p3"])))
+  where
+    place i = plain Google i (Loc 48.43 (-123.35))
+
 -- | Finds p1 and p2 and says there are more; asked for more, p1 again and p3, and no more after
 carrier :: Provider
 carrier = Provider "Carrier" $ \s -> pure . Right $ case searchFrom s of
@@ -352,6 +358,17 @@ spec = do
             (_, u) <- joined
             _ <- search u
             get "/api/photo?name=places/p1/photos/x" `shouldRespondWith` 429
+
+    with (appFrom byVibe 1000 1000 Nothing Nothing) $
+        it "counts only the new search's cards as left after the vibe changed" $
+            do
+                (s, u) <- joined
+                _ <- search u
+                _ <- postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= ("p1" :: Text), "liked" .= False]))
+                _ <- postJSON ("/api/wanted/" <> encodeText s) (encode (object ["chips" .= ["patio" :: Text], "craving" .= ("" :: Text), "ceiling" .= (Nothing :: Maybe Int)]))
+                _ <- search u
+                -- p2 was dropped with the old vibe's cards: only p3 is left
+                postJSON "/api/presence" (encode (object ["user" .= u])) `shouldRespondWith` 200{matchBody = MatchBody (\_ body -> if "\"left\":1" `S8.isInfixOf` L8.toStrict body then Nothing else Just ("expected 1 left in " <> L8.unpack body))}
 
     with (appFrom carrier 1000 1000 Nothing Nothing) $
         describe "asking for more at the same radius" $ do

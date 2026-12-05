@@ -15,7 +15,7 @@ import Data.UUID qualified as UUID
 import Fixtures
 import Limits (Limit (..), Usage, spend)
 import Places (inRing, isPhotoName)
-import Presence (Activity (..), Person (..), Seen (..), activity, awayAfter, cardsLeft, dealt, nextHeartbeat, nextHeartbeatFor, seen)
+import Presence (Activity (..), Deal (..), Person (..), Seen (..), activity, awayAfter, cardsLeft, dealt, nextHeartbeat, nextHeartbeatFor, seen)
 import Restaurant
 import User (UserId (..))
 
@@ -44,16 +44,22 @@ spec = do
         prop "counts the cards shown and not decided on" $
             forAll ((,) <$> ids <*> ids) $ \(decided, shown) ->
                 cardsLeft decided (Seen start (Just shown)) === Just (Set.size (Set.difference shown decided))
-        prop "keeps every card dealt, and a heartbeat keeps the deck" $
+        prop "keeps every card dealt as more, and a heartbeat keeps the deck" $
             forAll (listOf (listOf (elements (map RestaurantId ["a", "b", "c", "d"])))) $ \deals ->
                 let me = UserId UUID.nil
-                    afterDeals = foldl (flip (dealt start me)) Map.empty deals
+                    afterDeals = foldl (flip (dealt start me MoreCards)) Map.empty deals
                     dealtAll = Set.fromList (concat deals)
                     deckOf m = Map.lookup me m >>= deck
                  in conjoin
                         [ null deals || deckOf afterDeals == Just dealtAll
                         , deckOf (seen start me afterDeals) == deckOf afterDeals
                         ]
+        prop "keeps only a new search's cards, then more added behind them" $
+            forAll ((,,) <$> ids <*> ids <*> ids) $ \(before, new, more) ->
+                let me = UserId UUID.nil
+                    deal how cards = dealt start me how (Set.toList cards)
+                    after = deal MoreCards more (deal NewDeck new (deal NewDeck before Map.empty))
+                 in (Map.lookup me after >>= deck) === Just (Set.union new more)
         it "allows two missed heartbeats before someone is away" $
             awayAfter `shouldSatisfy` (>= 3 * fromIntegral (maximum (map nextHeartbeat [minBound .. maxBound])))
         it "beats sooner for someone done, who is waiting to hear about matches" $

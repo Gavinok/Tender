@@ -71,7 +71,7 @@ import Limits (Counter, Limit (..), Recent, newCounter, newRecent, remaining, re
 import Log (LogFormat (..), Logger, Severity (..), newLogger)
 import OpenStreetMap (openStreetMap)
 import Places
-import Presence (Presence, Seen (..), dealtNow, lookupAll, newPresence, nextHeartbeatFor, people, pruneStale, seenNow)
+import Presence (Deal (..), Presence, Seen (..), dealtNow, lookupAll, newPresence, nextHeartbeatFor, people, pruneStale, seenNow)
 import Provider (Provider (..), Searched (..), searchWithFallback)
 import Restaurant (Restaurant, RestaurantId (..))
 import Restaurant qualified as R
@@ -522,7 +522,9 @@ app env = do
                         others <- liftIO $ db $ \c -> othersLiked c u
                         -- Leaving out ones this person already decided on, e.g. before a reload
                         let shown = likedFirst (Set.fromList others) (filter ((`Set.notMember` skip) . R.restaurantId) rs)
-                        liftIO $ dealtNow (envPresence env) uid (map R.restaurantId shown)
+                        -- A new search's cards replace the ones held, which the
+                        -- frontend drops; more and a wider search's go behind them
+                        liftIO $ dealtNow (envPresence env) uid (if wantMore || isJust wider then MoreCards else NewDeck) (map R.restaurantId shown)
                         respond shown others (isJust next)
 
     -- Redirects to the photo with the given resource name, so the key stays here

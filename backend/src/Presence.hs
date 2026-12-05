@@ -4,6 +4,7 @@
 -- | read the clock.
 module Presence (
     Seen (..),
+    Deal (..),
     Activity (..),
     Person (..),
     Presence,
@@ -92,11 +93,20 @@ awayAfter = 3 * fromIntegral (maximum (map nextHeartbeat [minBound .. maxBound])
 seen :: UTCTime -> UserId -> Map.Map UserId Seen -> Map.Map UserId Seen
 seen now = Map.alter (Just . maybe (Seen now Nothing) (\s -> s{lastSeen = now}))
 
--- | Shown these restaurants at the given time, as well as any before
-dealt :: UTCTime -> UserId -> [RestaurantId] -> Map.Map UserId Seen -> Map.Map UserId Seen
-dealt now u ids = Map.alter (Just . Seen now . Just . Set.union (Set.fromList ids) . shown) u
+{- | Whether restaurants dealt replace the person's cards, as a new search's
+do (the frontend drops the ones it held, e.g. after a change of vibe), or
+are added behind them, as more or a wider search's are
+-}
+data Deal = NewDeck | MoreCards
+    deriving stock (Eq, Show)
+
+-- | Shown these restaurants at the given time, instead of or as well as any before
+dealt :: UTCTime -> UserId -> Deal -> [RestaurantId] -> Map.Map UserId Seen -> Map.Map UserId Seen
+dealt now u how ids = Map.alter (Just . Seen now . Just . Set.union (Set.fromList ids) . kept) u
   where
-    shown = maybe Set.empty (fromMaybe Set.empty . deck)
+    kept = case how of
+        NewDeck -> const Set.empty
+        MoreCards -> maybe Set.empty (fromMaybe Set.empty . deck)
 
 -- | Restaurants shown but not yet decided on, once there has been a search
 cardsLeft :: Set.Set RestaurantId -> Seen -> Maybe Int
@@ -130,10 +140,10 @@ seenNow (Presence ref) u = do
     now <- getCurrentTime
     atomicModifyIORef' ref (\m -> (seen now u m, ()))
 
-dealtNow :: Presence -> UserId -> [RestaurantId] -> IO ()
-dealtNow (Presence ref) u ids = do
+dealtNow :: Presence -> UserId -> Deal -> [RestaurantId] -> IO ()
+dealtNow (Presence ref) u how ids = do
     now <- getCurrentTime
-    atomicModifyIORef' ref (\m -> (dealt now u ids m, ()))
+    atomicModifyIORef' ref (\m -> (dealt now u how ids m, ()))
 
 -- | Everyone heard from, with the time to judge them by
 lookupAll :: Presence -> IO (UTCTime, Map.Map UserId Seen)
