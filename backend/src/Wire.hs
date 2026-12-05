@@ -7,6 +7,7 @@ module Wire (
     VibeRequest (..),
     CravingRequest (..),
     CeilingRequest (..),
+    WantedRequest (..),
     PlaceRequest (..),
     PresenceRequest (..),
     DecisionRequest (..),
@@ -18,6 +19,7 @@ module Wire (
     UndoResponse (..),
     PresenceResponse (..),
     Lobby (..),
+    WantedResponse (..),
     ErrorResponse (..),
 ) where
 
@@ -27,7 +29,7 @@ import GHC.Generics (Generic)
 import Presence (Person)
 import Restaurant (Loc, Restaurant, RestaurantId)
 import User qualified as U
-import Vibe (Ceiling, Chip, Place, allChips, ceilings, chipId)
+import Vibe (Ceiling, Chip, Place, Revision, allChips, ceilings, chipId)
 
 -- | POST /api/restaurants
 data RestaurantsRequest = RestaurantsRequest
@@ -63,6 +65,16 @@ newtype CeilingRequest = CeilingRequest (Maybe Int)
 
 instance FromJSON CeilingRequest where
     parseJSON = withObject "CeilingRequest" $ \o -> CeilingRequest <$> o .:? "ceiling"
+
+{- | POST /api/wanted/:session: the whole vibe at once, while swiping.
+The craving is as typed; empty means none.
+-}
+data WantedRequest = WantedRequest [Text] Text (Maybe Int)
+    deriving stock (Eq, Show)
+
+instance FromJSON WantedRequest where
+    parseJSON = withObject "WantedRequest" $ \o ->
+        WantedRequest <$> o .: "chips" <*> o .: "craving" <*> o .:? "ceiling"
 
 -- | POST /api/place/:session: where they're eating, or null for their own locations
 newtype PlaceRequest = PlaceRequest (Maybe Place)
@@ -104,6 +116,8 @@ data RestaurantsResponse = RestaurantsResponse
     , rrCeiling :: Maybe Ceiling
     , rrRadius :: Double
     , rrMaxRadius :: Double
+    , rrRev :: Revision
+    -- ^ How many times the vibe has changed while swiping, as of this search
     }
 
 instance ToJSON RestaurantsResponse where
@@ -116,6 +130,7 @@ instance ToJSON RestaurantsResponse where
             , "ceiling" .= rrCeiling r
             , "radius" .= rrRadius r
             , "maxRadius" .= rrMaxRadius r
+            , "rev" .= rrRev r
             ]
 
 {- | POST /api/decision: the user's matches, what others liked that they
@@ -146,10 +161,14 @@ data PresenceResponse = PresenceResponse
     , prMatches :: [RestaurantId]
     , prNext :: Int
     -- ^ Seconds until the next heartbeat
+    , prVibeRev :: Revision
+    -- ^ How many times the vibe has changed while swiping; a newer one means search again
+    , prVibeChangesLeft :: Int
+    -- ^ How many more times the session can change the vibe this hour
     }
 
 instance ToJSON PresenceResponse where
-    toJSON r = object ["people" .= prPeople r, "matches" .= prMatches r, "next" .= prNext r]
+    toJSON r = object ["people" .= prPeople r, "matches" .= prMatches r, "next" .= prNext r, "vibeRev" .= prVibeRev r, "vibeChangesLeft" .= prVibeChangesLeft r]
 
 {- | GET and POST /api/vibe/:session and POST /api/place/:session: the
 lobby's shared choices, and whether someone has started swiping and
@@ -182,3 +201,14 @@ newtype ErrorResponse = ErrorResponse Text
 
 instance ToJSON ErrorResponse where
     toJSON (ErrorResponse msg) = object ["error" .= msg]
+
+-- | POST /api/wanted/:session: the vibe as changed, and its new revision
+data WantedResponse = WantedResponse
+    { wrVibe :: [Chip]
+    , wrCraving :: Maybe Text
+    , wrCeiling :: Maybe Ceiling
+    , wrRev :: Revision
+    }
+
+instance ToJSON WantedResponse where
+    toJSON w = object ["vibe" .= wrVibe w, "craving" .= wrCraving w, "ceiling" .= wrCeiling w, "rev" .= wrRev w]

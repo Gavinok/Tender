@@ -14,6 +14,7 @@ module Tender.Types
   , SessionId(..)
   , Url
   , UserId(..)
+  , Revision(..)
   ) where
 
 import Prelude
@@ -21,6 +22,15 @@ import Prelude
 import Data.Maybe (Maybe(..))
 import Foreign (ForeignError(..), fail)
 import Yoga.JSON (class ReadForeign, class WriteForeign, readImpl)
+
+-- | How many times the vibe has changed while swiping. Kept apart from the
+-- | other numbers about a session, such as radii and counts.
+newtype Revision = Revision Int
+
+derive newtype instance Eq Revision
+derive newtype instance Ord Revision
+derive newtype instance Show Revision
+derive newtype instance ReadForeign Revision
 
 newtype UserId = UserId String
 

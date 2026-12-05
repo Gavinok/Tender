@@ -12,7 +12,7 @@ import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), maybe)
 import Effect.Aff (Aff, attempt, delay)
 import Effect.Class (liftEffect)
-import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, undo)
+import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, setCeiling, setCraving, setPlace, setVibe, setWanted, undo)
 import Tender.Browser (Shared(..), confirmLeave, existingSession, geolocation, leaveField, reload, rememberSession, rememberUser, rememberedUser, shareLink, shareOrCopy, startNewSession, tabHidden, vibrate)
 import Tender.Effects (Effect(..), pollEvery, retryEvery, seconds)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
@@ -45,7 +45,7 @@ run = case _ of
   StoreCeiling session most -> setCeiling session most <#> savedVibe
   StoreCraving session typed -> setCraving session typed <#> savedVibe
   StorePlace session place -> setPlace session place <#> savedVibe
-  LeaveVibeBox -> liftEffect (leaveField "vibe-box") $> Nothing
+  LeaveField id -> liftEffect (leaveField id) $> Nothing
   ShareLink session ->
     attempt (liftEffect (shareLink session) >>= shareOrCopy) <#> case _ of
       Right Copied -> Just (Invite LinkCopied)
@@ -66,6 +66,13 @@ run = case _ of
     in
       Just <<< either (either noLocation (const failed) located) (Session <<< Loaded) <$> getRestaurants user loc Nothing
   Widen user loc from -> Just <<< either failed (Session <<< Widened) <$> getRestaurants user loc (Just from)
+  LoadVibe session -> getVibe session <#> Just <<< Session <<< either (VibeLoadFailed <<< errorText) VibeLoaded
+  StoreWanted session wanted -> setWanted session wanted <#> Just <<< Session <<< either (VibeRefused <<< errorText) VibeApplied
+  -- Only a vanished session is worth stopping for; otherwise the cards stay
+  SearchAgain user loc -> getRestaurants user loc Nothing <#> Just <<< case _ of
+    Right found -> Session (Reloaded found)
+    Left (Failed _) -> Session ReloadFailed
+    Left gone -> failed gone
   SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
   LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query
   Locate session user -> Just <<< Started session user <$> geolocation

@@ -12,6 +12,8 @@ module Tender.Effects
   , toastFor
   , toastSlide
   , firstHeartbeat
+  , vibeNewsFor
+  , undoFor
   ) where
 
 import Prelude
@@ -23,6 +25,7 @@ import Data.Maybe (Maybe)
 import Data.Show.Generic (genericShow)
 import Data.Tuple (Tuple)
 import Effect.Aff (Milliseconds(..))
+import Tender.Api (WantedRequest)
 import Tender.Browser (LocationProblem)
 import Tender.Message (Message)
 import Tender.Model (Decision, Model, Swipe)
@@ -51,8 +54,8 @@ data Effect
   | StoreCeiling SessionId (Maybe Int)
   | StoreCraving SessionId String
   | StorePlace SessionId (Maybe Place)
-  -- | Take the cursor out of the vibe box, which closes the keyboard
-  | LeaveVibeBox
+  -- | Take the cursor out of the field with this id, which closes the keyboard
+  | LeaveField String
   -- | Share the invite link, or copy it: answers LinkCopied when copied
   | ShareLink SessionId
   -- | Save a craving still being typed, find where to search from (the
@@ -64,6 +67,13 @@ data Effect
   | FirstSearch SessionId UserId (Either LocationProblem Loc)
   -- | Search the ring past this many metres while swiping: answers Widened
   | Widen UserId (Maybe Loc) Number
+  -- | Fetch the vibe to change it: answers VibeLoaded, or VibeLoadFailed with why
+  | LoadVibe SessionId
+  -- | Change the vibe for everyone: answers VibeApplied, or VibeRefused with why
+  | StoreWanted SessionId WantedRequest
+  -- | Search again, as the vibe changed: answers Reloaded, ReloadFailed, or
+  -- | FailedToLoad if the session is gone
+  | SearchAgain UserId (Maybe Loc)
   -- | Search past this many metres once none are left: answers Loaded
   | SearchPast UserId (Maybe Loc) Number
   -- | Look up places by name: answers PlacesFound
@@ -112,6 +122,14 @@ toastFor = Milliseconds 5000.0
 -- | As long as the toast's slide-out animation
 toastSlide :: Milliseconds
 toastSlide = Milliseconds 250.0
+
+-- | How long the news that the vibe changed stays up
+vibeNewsFor :: Milliseconds
+vibeNewsFor = Milliseconds 5000.0
+
+-- | How long the news of this person's own change stays up, with its Undo
+undoFor :: Milliseconds
+undoFor = Milliseconds 8000.0
 
 -- | Soon after the first search, so the server knows what the user was shown
 firstHeartbeat :: Milliseconds

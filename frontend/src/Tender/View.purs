@@ -4,21 +4,22 @@ import Prelude
 
 import Data.Array (elem, head, length)
 import Data.Foldable (fold, foldMap)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), isJust)
 import Flame (Html)
 import Flame.Html.Attribute as HA
 import Flame.Html.Element as HE
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
-import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo)
+import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, undoable)
 import Tender.Types (photoUrl)
 import Tender.View.Card (actionBar, detailsSheet, restaurantCard)
 import Tender.View.Layout (page)
 import Tender.View.Lobby (LobbyMessages, lobby)
 import Tender.View.Match (announcement, celebration, matchesSheet, toast)
-import Tender.View.Notice (broughtBack, notice)
+import Tender.View.Notice (broughtBack, notice, vibeToast)
 import Tender.View.PlacePicker (PickerMessages, placePicker)
 import Tender.View.Presence (sessionButton, waitingOn)
-import Tender.View.Session (searchFurther, sessionSheet)
+import Tender.View.Session (searchFurther, sessionSheet, wantedParts)
+import Tender.View.VibeEditor (vibeEditor)
 import Tender.View.States (cardSkeleton, needLocation, outOfRestaurants, problem, setting)
 
 -- | Undo, when the newest swipe can be taken back now
@@ -79,6 +80,7 @@ inSession swiper screen =
     , inFront swiper screen
     ]
       <> foldMap (\t -> [ HE.div_ [ toast t { open: Session ToggleMatches, dismiss: Session (HideToast t.match.id) } ] ]) swiper.toast
+      <> foldMap (\news -> [ HE.div_ [ vibeToast { belowAnother: isJust swiper.toast } swiper.wanted news ] ]) swiper.vibeNews
       <> foldMap (pure <<< openSheet swiper screen) swiper.sheet
 
 -- | The card and the buttons, the match, or what to do when there are none left
@@ -89,8 +91,11 @@ inFront swiper screen = case screen of
     outOfRestaurants swiper.matches
       { startOver: NewSession
       , waiting: waitingOn swiper.presence.people
-      , ceiling: swiper.wanted.ceiling
-      , undo: undoIn swiper screen
+      , fits: wantedParts swiper.wanted
+      -- Stays while the undo is on its way, so a tap is seen to have
+      -- done something and the buttons below don't move up under a thumb
+      , undo: if undoable swiper then Just { busy: swiper.outbox.waiting, run: Session Undo } else Nothing
+      , changeVibe: Session EditVibe
       , further:
           if swiper.reach.radius < swiper.reach.maxRadius then
             Just { label: searchFurther swiper, search: Session SearchFurther }
@@ -115,3 +120,4 @@ openSheet swiper screen = case _, screen of
   SessionSheet, _ -> sessionSheet swiper
   DetailsSheet, Swiping r -> detailsSheet swiper.wanted.vibe (Session ToggleDetails) r
   DetailsSheet, _ -> HE.text ""
+  VibeEditor draft, _ -> vibeEditor swiper.changesLeft draft

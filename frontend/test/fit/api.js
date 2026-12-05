@@ -100,6 +100,8 @@ const answers = [
     {
       matches: [],
       next: AN_HOUR,
+      vibeRev: 0,
+      vibeChangesLeft: 3,
       people: [
         { you: true, status: "swiping", swiped: 3, left: 17 },
         { you: false, status: "swiping", swiped: 8, left: 12 },
@@ -107,6 +109,10 @@ const answers = [
         { you: false, status: "away", swiped: 2, left: 18 },
       ],
     },
+  ],
+  [
+    "/api/wanted",
+    { vibe: chosen, craving: "spicy ramen", ceiling: 30, rev: 1 },
   ],
   [
     "/api/restaurants",
@@ -120,6 +126,7 @@ const answers = [
       ceiling: 30,
       radius: 5000,
       maxRadius: 50_000,
+      rev: 0,
     },
   ],
 ];

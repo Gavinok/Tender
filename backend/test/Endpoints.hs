@@ -26,8 +26,8 @@ import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
 import Provider (Provider (..))
 import Restaurant
-import Vibe (Chip (..), Found (..), Place (..), ceilingOf)
-import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..))
+import Vibe (Chip (..), Found (..), Place (..), Revision (..), ceilingOf)
+import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), WantedResponse (..))
 
 -- | Always finds the same two places, without calling anyone
 fake :: Provider
@@ -164,6 +164,50 @@ spec = do
                 _ <- search u
                 price s (Just 60) `respondsWith` Lobby [] True Nothing Nothing (ceilingOf 20)
 
+        describe "changing the vibe while swiping" $ do
+            let want s chips typed d = postJSON ("/api/wanted/" <> encodeText s) (encode (object ["chips" .= (chips :: [Text]), "craving" .= (typed :: Text), "ceiling" .= (d :: Maybe Int)]))
+                heartbeat u = postJSON "/api/presence" (encode (object ["user" .= u]))
+                says text = MatchBody (\_ body -> if text `S8.isInfixOf` L8.toStrict body then Nothing else Just ("no " <> S8.unpack text))
+            it "changes the whole vibe once swiping has started, and counts the change" $ do
+                (s, u) <- joined
+                _ <- search u
+                want s ["patio"] " tacos " (Just 30) `respondsWith` WantedResponse [Patio] (Just "tacos") (ceilingOf 30) (Revision 1)
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [Patio] True Nothing (Just "tacos") (ceilingOf 30)
+                want s [] "" Nothing `respondsWith` WantedResponse [] Nothing Nothing (Revision 2)
+            it "tells everyone at their next heartbeat and search" $ do
+                (s, u) <- joined
+                _ <- search u
+                _ <- want s ["veggie"] "" Nothing
+                heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeRev\":1"}
+                -- And how many more changes the session has this hour
+                heartbeat u `shouldRespondWith` 200{matchBody = says "\"vibeChangesLeft\":2"}
+                search u `shouldRespondWith` 200{matchBody = says "\"rev\":1"}
+            it "leaves the vibe to the lobby until someone starts swiping" $ do
+                (s, _) <- joined
+                want s ["patio"] "" Nothing `shouldRespondWith` 409
+                get ("/api/vibe/" <> encodeText s) `respondsWith` Lobby [] False Nothing Nothing Nothing
+            it "refuses chips and prices that aren't on offer" $ do
+                s <- newSession
+                want s ["nope"] "" Nothing `shouldRespondWith` 400
+                want s [] "" (Just 25) `shouldRespondWith` 400
+            it "doesn't count the same vibe again as a change" $ do
+                (s, u) <- joined
+                _ <- search u
+                _ <- want s ["patio"] "tacos" (Just 30)
+                -- Same vibe, chips in another order and repeated: no new revision
+                want s ["patio", "patio"] " tacos " (Just 30) `respondsWith` WantedResponse [Patio] (Just "tacos") (ceilingOf 30) (Revision 1)
+                -- And it didn't use up one of the session's changes
+                mapM_ (\_ -> want s ["patio"] "tacos" (Just 30) `shouldRespondWith` 200) [1 .. 5 :: Int]
+            it "replies with the vibe as stored, without repeated chips" $ do
+                (s, u) <- joined
+                _ <- search u
+                want s ["veggie", "patio", "veggie"] "" Nothing `respondsWith` WantedResponse [Veggie, Patio] Nothing Nothing (Revision 1)
+            it "lets a session change it three times an hour" $ do
+                (s, u) <- joined
+                _ <- search u
+                forM_ ["patio", "veggie", "drinks"] $ \c -> want s [c] "" Nothing `shouldRespondWith` 200
+                want s ["brunch"] "" Nothing `shouldRespondWith` 429
+
         describe "POST /api/undo" $ do
             let decide u r l = postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= (r :: Text), "liked" .= l]))
                 undo u r = postJSON "/api/undo" (encode (object ["user" .= u, "restaurant" .= (r :: Text)]))
@@ -240,17 +284,17 @@ spec = do
                 (s, a) <- joined
                 b <- unquote . simpleBody <$> get ("/api/addtosession/" <> encodeText s)
                 _ <- search a
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 0 (Just 2), Person False Away 0 Nothing] [] 10
-                heartbeat b `respondsWith` PresenceResponse [Person False Swiping 0 (Just 2), Person True Swiping 0 Nothing] [] 10
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 0 (Just 2), Person False Away 0 Nothing] [] 10 (Revision 0) 3
+                heartbeat b `respondsWith` PresenceResponse [Person False Swiping 0 (Just 2), Person True Swiping 0 Nothing] [] 10 (Revision 0) 3
             it "counts decisions and says when someone is done" $ do
                 (_, a) <- joined
                 _ <- search a
                 let decide r = postJSON "/api/decision" (encode (object ["user" .= a, "restaurant" .= (r :: Text), "liked" .= False]))
                 _ <- decide "p1"
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 (Just 1)] [] 10
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 (Just 1)] [] 10 (Revision 0) 3
                 _ <- decide "p2"
                 -- Done, so sooner: waiting to hear about matches
-                heartbeat a `respondsWith` PresenceResponse [Person True Done 2 (Just 0)] [] 5
+                heartbeat a `respondsWith` PresenceResponse [Person True Done 2 (Just 0)] [] 5 (Revision 0) 3
             it "brings matches others completed" $ do
                 s <- newSession
                 let path = "/api/addtosession/" <> encodeText s
@@ -259,7 +303,7 @@ spec = do
                 let decide u r = postJSON "/api/decision" (encode (object ["user" .= u, "restaurant" .= (r :: Text), "liked" .= True]))
                 _ <- decide a "p1"
                 _ <- decide b "p1"
-                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 Nothing, Person False Swiping 1 Nothing] [p1] 10
+                heartbeat a `respondsWith` PresenceResponse [Person True Swiping 1 Nothing, Person False Swiping 1 Nothing] [p1] 10 (Revision 0) 3
             it "doesn't know users who never joined" $
                 heartbeat ("00000000-0000-0000-0000-000000000000" :: Text) `shouldRespondWith` 404
             it "limits heartbeats per user" $ do

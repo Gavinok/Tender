@@ -1,0 +1,11 @@
+{
+    "ceiling": 30,
+    "craving": "ramen",
+    "rev": 2,
+    "vibe": [
+        {
+            "id": "patio",
+            "label": "☀️ Patio"
+        }
+    ]
+}

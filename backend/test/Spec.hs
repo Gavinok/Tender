@@ -12,7 +12,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Database.SQLite.Simple (Connection, Only (..), execute_, query_, withConnection)
-import Limits (Limit (..), rememberAt, seenAt, spend)
+import Limits (Limit (..), left, rememberAt, seenAt, spend)
 import Network.HTTP.Simple (parseRequest_, setRequestHeaders)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
@@ -258,6 +258,11 @@ main = hspec $ do
             fst (run [(at 0, "a", 5), (at 3601, "a", 5)]) `shouldBe` True
         it "forgets keys whose window is over" $
             Map.keys (snd (run [(at 0, "a", 1), (at 3601, "b", 1)])) `shouldBe` ["b"]
+        it "says how much is left, all of it for a new key or once the window is over" $ do
+            let used = snd (run [(at 0, "a", 2)])
+            left limit (at 1) "a" used `shouldBe` 3
+            left limit (at 1) "b" used `shouldBe` 5
+            left limit (at 3601) "a" used `shouldBe` 5
 
     describe "recently seen places" $ do
         let t0 = UTCTime (fromGregorian 2026 11 22) 0

@@ -55,6 +55,22 @@ const noSideways = async (page) => {
 const overflow = async (page) =>
   page.evaluate(() => globalThis.document.documentElement.scrollHeight - globalThis.innerHeight);
 
+/**
+ * Changing the vibe: the change button stays on screen however many
+ * options the sheet holds
+ * @param {{ page: Page }} fixtures
+ * @returns {Promise<void>}
+ */
+const vibeEditorFits = async ({ page }) => {
+  await page.getByRole("button", { name: "Start swiping" }).click();
+  await page.getByRole("button", { name: "Session:" }).click();
+  await page.getByRole("button", { name: "Change the vibe" }).click();
+  await page.getByRole("dialog", { name: "Change the vibe" }).waitFor();
+  await page.waitForTimeout(ANIMATIONS);
+  await fitsAndTaps(page.getByRole("button", { name: "Change for everyone" }));
+  await noSideways(page);
+};
+
 for (const phone of PHONES) {
   test.describe(`${phone.name} (${String(phone.width)}x${String(phone.height)})`, () => {
     // A touch screen: with a mouse the lobby's vibe chips wrap instead of
@@ -95,6 +111,8 @@ for (const phone of PHONES) {
       await fitsAndTaps(page.getByRole("button", { name: "Undo nope on" }));
       await noSideways(page);
     });
+
+    test("the vibe editor's change button fits", vibeEditorFits);
 
     test("the match screen fits, heading and all", async ({ page }) => {
       // The first like is a match

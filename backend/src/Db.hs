@@ -1,6 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 
-module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
+module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, vibeRev, Wanted (..), sameWanted, currentWanted, changeWanted, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
 
 import Control.Applicative ((<|>))
 import Control.Exception (bracket)
@@ -29,7 +29,7 @@ import Database.SQLite.Simple (
 import GHC.Generics (Generic)
 import Restaurant (Loc (..), RestaurantId)
 import User qualified as U
-import Vibe (Ceiling, Chip, Place (..), ceilingDollars, ceilingOf, chipFromId, chipId, defaultRadius, maxRadius)
+import Vibe (Ceiling, Chip, Place (..), Revision (..), ceilingDollars, ceilingOf, chipFromId, chipId, defaultRadius, maxRadius)
 
 openDb :: FilePath -> IO Connection
 openDb path = do
@@ -114,6 +114,8 @@ migrations =
       ["ALTER TABLE session_vibes ADD COLUMN craving TEXT"]
     , -- 10: the most a meal can cost a person, in dollars
       ["ALTER TABLE session_vibes ADD COLUMN ceiling INTEGER"]
+    , -- 11: counts changes to the vibe while swiping, so everyone's next search follows
+      ["ALTER TABLE session_vibes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0"]
     ]
 
 addUserToDb :: Connection -> U.User -> IO ()
@@ -230,6 +232,44 @@ setCeiling conn s most = withImmediateTransaction conn $ do
             conn
             "INSERT INTO session_vibes (session, chips, ceiling, updated) VALUES (?, '', ?, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET ceiling = excluded.ceiling, updated = excluded.updated"
             (s, ceilingDollars <$> most)
+
+{- | How many times the vibe has changed while swiping. Everyone's search
+uses the vibe as it is, so when this goes up each person searches again.
+-}
+vibeRev :: Connection -> U.SessionId -> IO Revision
+vibeRev conn s = do
+    found <- query conn "SELECT rev FROM session_vibes WHERE session = ?" (Only s)
+    pure $ case found of
+        [Only r] -> r
+        _ -> Revision 0
+
+-- | The session's vibe as stored: chips, craving, price ceiling and revision
+data Wanted = Wanted [Chip] (Maybe Text) (Maybe Ceiling) Revision
+    deriving stock (Eq, Show)
+
+-- | Whether these chips, craving and ceiling are the vibe already stored, in any chip order
+sameWanted :: [Chip] -> Maybe Text -> Maybe Ceiling -> Wanted -> Bool
+sameWanted chips wanted most (Wanted nowChips nowCraving nowCeiling _) =
+    all (`elem` nowChips) chips && all (`elem` chips) nowChips && wanted == nowCraving && most == nowCeiling
+
+currentWanted :: Connection -> U.SessionId -> IO Wanted
+currentWanted conn s = Wanted . fst <$> getVibe conn s <*> getCraving conn s <*> getCeiling conn s <*> vibeRev conn s
+
+{- | Change the chips, craving and price ceiling together while swiping,
+returning the vibe as stored and whether it changed. Unlike the lobby's
+setters this works once the vibe is locked. A change bumps the revision,
+which tells everyone to search again; the same vibe again changes nothing,
+so it doesn't send everyone searching.
+-}
+changeWanted :: Connection -> U.SessionId -> [Chip] -> Maybe Text -> Maybe Ceiling -> IO (Bool, Wanted)
+changeWanted conn s chips wanted most = withImmediateTransaction conn $ do
+    same <- sameWanted chips wanted most <$> currentWanted conn s
+    unless same $
+        execute
+            conn
+            "INSERT INTO session_vibes (session, chips, craving, ceiling, rev, updated) VALUES (?, ?, ?, ?, 1, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET chips = excluded.chips, craving = excluded.craving, ceiling = excluded.ceiling, rev = session_vibes.rev + 1, updated = excluded.updated"
+            (s, T.intercalate "," (map chipId (nub chips)), wanted, ceilingDollars <$> most)
+    (not same,) <$> currentWanted conn s
 
 -- | How far the session searches, in metres
 sessionRadius :: Connection -> U.SessionId -> IO Double

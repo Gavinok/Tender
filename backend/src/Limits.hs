@@ -5,9 +5,11 @@ module Limits (
     Limit (..),
     Usage,
     spend,
+    left,
     Counter,
     newCounter,
     trySpend,
+    remaining,
     Recent,
     newRecent,
     remember,
@@ -48,6 +50,12 @@ spend (Limit window most) now key cost usage =
   where
     fresh (started, _) = addUTCTime window started > now
 
+-- | How much of a key's allowance is left at the given time
+left :: Limit -> UTCTime -> Text -> Usage -> Int
+left (Limit window most) now key usage = case Map.lookup key usage of
+    Just (started, used) | addUTCTime window started > now -> max 0 (most - used)
+    _ -> most
+
 -- | A limit and the usage counted against it
 data Counter = Counter Limit (IORef Usage)
 
@@ -59,6 +67,12 @@ trySpend :: Counter -> Text -> Int -> IO Bool
 trySpend (Counter l ref) key cost = do
     now <- getCurrentTime
     atomicModifyIORef' ref (\usage -> let (ok, usage') = spend l now key cost usage in (usage', ok))
+
+-- | How much of the key's allowance is left now, without spending any
+remaining :: Counter -> Text -> IO Int
+remaining (Counter l ref) key = do
+    now <- getCurrentTime
+    left l now key <$> readIORef ref
 
 {- | Ids seen in the last few hours, with when each was last seen. Used to
 only serve photos of places our own searches returned.

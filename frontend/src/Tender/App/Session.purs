@@ -7,13 +7,14 @@ module Tender.App.Session
 import Prelude
 
 import Data.Array (cons, drop, elem, filter, head, length, null, snoc, uncons)
-import Data.Maybe (Maybe(..), maybe)
+import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
 import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
-import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide)
+import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, undoFor, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (Model(..), Screen(..), Sheet(..), Swiper, canUndo, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
-import Tender.Types (Restaurant)
+import Tender.Model (DraftStatus(..), Model(..), Screen(..), Searching(..), Sheet(..), Swiper, VibeNews(..), Wanted, changed, cravingField, editable, loadingDraft, newsRev, reloading, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
+import Tender.Types (Restaurant, Revision)
+import Tender.Vibe (Chip)
 
 -- | Fly the card in front off to its side and send the decision on it
 swipeCard :: Swiper -> Restaurant -> Boolean -> Updated
@@ -22,6 +23,10 @@ swipeCard swiper r liked =
     decision = { id: r.id, liked }
   in
     Active swiper { outbox { waiting = true } } (Swiping r) /\ [ SendSwipe swiper.user decision ]
+
+-- | What the group asked for, as a search or a change of vibe reports it
+wantedOf :: ∀ r. { vibe :: Array Chip, craving :: Maybe String, ceiling :: Maybe Int, rev :: Revision | r } -> Wanted
+wantedOf { vibe, craving, ceiling, rev } = { vibe, craving, ceiling, rev }
 
 -- | Show the next restaurant, or say there are none left
 advance :: Swiper -> Updated
@@ -44,24 +49,65 @@ inSession swiper screen = case _ of
       advance swiper
         { upcoming = likedFirst found.othersLiked found.restaurants
         , othersLiked = found.othersLiked
-        , wanted = { vibe: found.vibe, craving: found.craving, ceiling: found.ceiling }
-        , reach { radius = found.radius, maxRadius = found.maxRadius }
+        , wanted = wantedOf found
+        , reach = { radius: found.radius, maxRadius: found.maxRadius }
         }
     _ -> unchanged []
-  Widened found ->
-    let
-      grown = swiper
-        { upcoming = swiper.upcoming <> likedFirst found.othersLiked found.restaurants
-        , othersLiked = found.othersLiked <> swiper.othersLiked
-        , reach = { radius: found.radius, maxRadius: found.maxRadius, widening: false }
-        }
-    in
-      case screen of
-        NoneLeft -> advance grown
-        _ -> Active grown screen /\ []
+  Widened found
+    -- Searched with a vibe that has since changed: those places don't fit
+    | stale found -> Active swiper { searching = afterWidening } screen /\ []
+    | otherwise ->
+        let
+          grown = swiper
+            { upcoming = swiper.upcoming <> likedFirst found.othersLiked found.restaurants
+            , othersLiked = found.othersLiked <> swiper.othersLiked
+            , reach = { radius: found.radius, maxRadius: found.maxRadius }
+            , searching = afterWidening
+            }
+        in
+          case screen of
+            NoneLeft -> advance grown
+            _ -> Active grown screen /\ []
+  -- Someone changed the vibe. The card in front stays until it's swiped;
+  -- the rest are from the new search, which leaves out ones already decided.
+  Reloaded found
+    | stale found -> Active swiper { searching = afterReloading } screen /\ []
+    | otherwise ->
+        let
+          fresh = likedFirst found.othersLiked found.restaurants
+          upcoming = case screen of
+            Swiping r -> filter (\x -> x.id /= r.id) fresh
+            _ -> fresh
+          -- Said in the news, as a change can bring this person few or none
+          brought = { places: length upcoming, afterThis: isSwiping screen }
+          next = swiper
+            { upcoming = upcoming
+            , othersLiked = found.othersLiked
+            , wanted = wantedOf found
+            , reach = { radius: found.radius, maxRadius: found.maxRadius }
+            , searching = afterReloading
+            , vibeNews = Just news
+            }
+          -- This person's own change can be undone, so it stays up longer
+          news = case swiper.searching of
+            Just (Reloading (Just own)) | own.rev == found.rev -> YouChanged found.rev own.before brought
+            _ -> TheyChanged found.rev brought
+          heard = [ After (if isYours news then undoFor else vibeNewsFor) (Session (VibeNewsSeen found.rev)) ]
+        in
+          case screen of
+            Swiping _ -> Active next screen /\ heard
+            Matched _ -> Active next screen /\ heard
+            _ -> map (_ <> heard) (advance next)
+  -- The cards stay as they are; the revision wasn't taken, so the next
+  -- heartbeat searches again
+  ReloadFailed -> Active swiper { searching = afterReloading } screen /\ []
+  -- Left alone if the vibe changed again since
+  VibeNewsSeen rev
+    | map newsRev swiper.vibeNews == Just rev -> Active swiper { vibeNews = Nothing } screen /\ []
+    | otherwise -> unchanged []
   SearchFurther -> case screen of
-    Swiping r | swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.widening ->
-      Active swiper { reach { widening = true } } (Swiping r) /\ [ Widen swiper.user swiper.loc swiper.reach.radius ]
+    Swiping r | swiper.reach.radius < swiper.reach.maxRadius && isNothing swiper.searching ->
+      Active swiper { searching = Just Widening } (Swiping r) /\ [ Widen swiper.user swiper.loc swiper.reach.radius ]
     NoneLeft | swiper.reach.radius < swiper.reach.maxRadius ->
       Active swiper Fetching /\ [ SearchPast swiper.user swiper.loc swiper.reach.radius ]
     _ -> unchanged []
@@ -164,15 +210,22 @@ inSession swiper screen = case _ of
   HeardBack heard ->
     let
       -- The backend says when to come back; after a failure, the last it said
-      withPeople = maybe swiper (\h -> swiper { presence { people = h.people, heartbeatIn = h.next } }) heard
+      withPeople = maybe swiper (\h -> swiper { presence { people = h.people, heartbeatIn = h.next }, changesLeft = Just h.vibeChangesLeft }) heard
       { new, swiper: next } = case screen, heard of
         NoneLeft, Just h -> newMatches h.matches withPeople
         _, _ -> { new: [], swiper: withPeople }
       again = After (seconds next.presence.heartbeatIn) (Session Heartbeat)
+      -- Someone changed the vibe since the cards came: search with it,
+      -- unless that search is already on its way
+      changed = case heard of
+        Just h -> h.vibeRev > swiper.wanted.rev && not (reloading swiper.searching)
+        Nothing -> false
+      latest = if changed then next { searching = Just (Reloading Nothing) } else next
+      searchAgain = guard changed [ SearchAgain swiper.user swiper.loc ]
     in
       case head new of
-        Just m -> Active next (Matched m) /\ [ Vibrate, again ]
-        Nothing -> Active next screen /\ [ again ]
+        Just m -> Active latest (Matched m) /\ ([ Vibrate, again ] <> searchAgain)
+        Nothing -> Active latest screen /\ ([ again ] <> searchAgain)
   -- Slides away first, then goes; a newer toast is left alone
   HideToast id
     | showing id -> Active swiper { toast = map _ { leaving = true } swiper.toast } screen /\ [ After toastSlide (Session (ToastGone id)) ]
@@ -186,6 +239,83 @@ inSession swiper screen = case _ of
     Swiping _ -> Active swiper { sheet = toggle DetailsSheet swiper.sheet } screen /\ []
     _ -> unchanged []
   DismissWarning -> Active swiper { warningDismissed = true } screen /\ []
+  -- Changing the vibe for everyone: the editor opens at once, and fills in
+  -- with the group's vibe as it is now and what's on offer
+  -- From the session sheet or the out-of-restaurants screen; trying again
+  -- after a failure keeps where it came from
+  EditVibe ->
+    let
+      from = case swiper.sheet of
+        Just (VibeEditor d) -> d.returnTo
+        other -> other
+    in
+      Active swiper { sheet = Just (VibeEditor (loadingDraft from swiper.wanted)) } screen /\ [ LoadVibe swiper.session ]
+  -- Late, once the editor it was asked for is gone: nothing to fill in
+  VibeLoaded v -> case swiper.sheet of
+    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor (draftOf v) { returnTo = d.returnTo }) } screen /\ []
+    _ -> unchanged []
+  VibeLoadFailed why -> case swiper.sheet of
+    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor d { status = CouldNotOpen why }) } screen /\ []
+    _ -> unchanged []
+  EditChip id -> editing \d -> d { chips = if elem id d.chips then filter (_ /= id) d.chips else snoc d.chips id, status = Editing }
+  EditCraving typed -> editing _ { craving = typed, status = Editing }
+  EditCeiling most -> editing _ { ceiling = most, status = Editing }
+  CravingDone -> unchanged [ LeaveField cravingField ]
+  -- Only a change is sent: the same vibe again would cost the group nothing
+  -- but still be a wasted tap
+  ApplyVibe -> case swiper.sheet of
+    Just (VibeEditor d) | editable d && changed d ->
+      Active swiper { sheet = Just (VibeEditor d { status = Saving }) } screen
+        /\ [ StoreWanted swiper.session { chips: d.chips, craving: d.craving, ceiling: d.ceiling } ]
+    _ -> unchanged []
+  -- Changed: back to the cards, searching with it as everyone else will.
+  -- With the search on its way, the next heartbeat doesn't start another.
+  -- Also the answer to an undo, which is a change like any other
+  VibeApplied w
+    | w.rev > swiper.wanted.rev ->
+        Active swiper { sheet = closeEditor, searching = Just (Reloading (Just { rev: w.rev, before: swiper.wanted })) } screen
+          /\ [ SearchAgain swiper.user swiper.loc ]
+    | otherwise -> Active swiper { sheet = closeEditor } screen /\ []
+  -- In the editor the draft stays, so it can be tried again; an undo that
+  -- was refused says so over the cards
+  VibeRefused why -> case swiper.sheet of
+    Just (VibeEditor d) | d.status == Saving -> Active swiper { sheet = Just (VibeEditor d { status = Refused why }) } screen /\ []
+    _ ->
+      Active swiper { vibeNews = Just (UndoRefused swiper.wanted.rev why) } screen
+        /\ [ After vibeNewsFor (Session (VibeNewsSeen swiper.wanted.rev)) ]
+  CancelEdit -> case swiper.sheet of
+    Just (VibeEditor d) -> Active swiper { sheet = d.returnTo } screen /\ []
+    _ -> unchanged []
+  -- Only the latest change, and only once the cards are from it
+  UndoVibeChange -> case swiper.vibeNews of
+    Just (YouChanged rev before _) | rev == swiper.wanted.rev && not (reloading swiper.searching) ->
+      Active swiper { vibeNews = Nothing } screen
+        /\ [ StoreWanted swiper.session { chips: map _.id before.vibe, craving: fromMaybe "" before.craving, ceiling: before.ceiling } ]
+    _ -> unchanged []
   where
   unchanged effects = Active swiper screen /\ effects
+
+  afterWidening = case swiper.searching of
+    Just Widening -> Nothing
+    other -> other
+  afterReloading = case swiper.searching of
+    Just (Reloading _) -> Nothing
+    other -> other
+  closeEditor = case swiper.sheet of
+    Just (VibeEditor _) -> Nothing
+    other -> other
+  isYours = case _ of
+    YouChanged _ _ _ -> true
+    _ -> false
+  isSwiping = case _ of
+    Swiping _ -> true
+    _ -> false
+
+  -- A search reply from before the vibe last changed
+  stale :: ∀ r. { rev :: Revision | r } -> Boolean
+  stale found = found.rev < swiper.wanted.rev
+  -- Edits wait while the vibe loads or the change is on its way
+  editing change = case swiper.sheet of
+    Just (VibeEditor d) | editable d -> Active swiper { sheet = Just (VibeEditor (change d)) } screen /\ []
+    _ -> unchanged []
   showing id = map (\t -> t.match.id) swiper.toast == Just id

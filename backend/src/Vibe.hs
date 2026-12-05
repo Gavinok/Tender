@@ -1,10 +1,11 @@
 -- | Vibe chips a group picks in the lobby, and what each means for the search
-module Vibe (Chip (..), Search (..), Place (..), Found (..), Ceiling, ceilingOf, ceilingDollars, ceilings, priceLevels, fitsUnder, defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, wantsOpenNow, craving, maxCraving) where
+module Vibe (Chip (..), Search (..), Place (..), Found (..), Ceiling, Revision (..), ceilingOf, ceilingDollars, ceilings, priceLevels, fitsUnder, defaultRadius, maxRadius, allChips, chipId, chipLabel, chipFromId, queryTerms, chipFields, wantsOpenNow, craving, maxCraving) where
 
 import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.=))
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Database.SQLite.Simple.FromField (FromField)
 import Restaurant (Loc (..), PriceRange (..), Restaurant (priceRange))
 
 -- | Where the group is eating, when they've said rather than use their locations
@@ -147,6 +148,13 @@ chipFields = \case
     Drinks -> ["servesCocktails", "servesBeer", "servesWine"]
     Brunch -> ["servesBrunch"]
     _ -> []
+
+{- | How many times the vibe has changed while swiping. Kept apart from the
+other numbers about a session, such as radii and counts.
+-}
+newtype Revision = Revision Int
+    deriving stock (Eq, Ord, Show)
+    deriving newtype (ToJSON, FromField)
 
 {- | The most a meal can cost a person, in dollars of the place's own
 currency. Only the amounts the lobby offers, which follow Google's own

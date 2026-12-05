@@ -14,10 +14,10 @@ import Data.Either (Either)
 import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe)
 import Data.Show.Generic (genericShow)
-import Tender.Api (DecisionResponse, PresenceResponse, RestaurantsResponse, UndoResponse)
+import Tender.Api (DecisionResponse, PresenceResponse, RestaurantsResponse, UndoResponse, WantedResponse)
 import Tender.Browser (LocationProblem)
 import Tender.Model (Decision, Swipe)
-import Tender.Types (ErrorMessage, Found, Loc, RestaurantId, SessionId, Url, UserId)
+import Tender.Types (ErrorMessage, Found, Loc, RestaurantId, Revision, SessionId, Url, UserId)
 import Tender.Vibe (Vibe)
 
 -- | Everything `update` reacts to. The messages for one area are their own
@@ -94,6 +94,13 @@ data SessionMessage
   = Loaded RestaurantsResponse
   -- | The restaurants in the new ring after searching further while swiping
   | Widened RestaurantsResponse
+  -- | The restaurants after someone changed the vibe while swiping
+  | Reloaded RestaurantsResponse
+  -- | Searching with the changed vibe failed. The cards stay, and the next
+  -- | heartbeat tries again.
+  | ReloadFailed
+  -- | Stop pointing out the change to the vibe with this revision
+  | VibeNewsSeen Revision
   | SearchFurther
   | NextPhoto
   | PreviousPhoto
@@ -126,6 +133,24 @@ data SessionMessage
   | ToggleMatches
   | ToggleSession
   | ToggleDetails
+  -- | Start changing the vibe, from the session sheet
+  | EditVibe
+  -- | The vibe as it is now, to change
+  | VibeLoaded Vibe
+  | VibeLoadFailed ErrorMessage
+  | EditChip String
+  | EditCraving String
+  -- | Done typing the craving: Enter closes the keyboard, as in the lobby
+  | CravingDone
+  | EditCeiling (Maybe Int)
+  -- | Change it for everyone
+  | ApplyVibe
+  | VibeApplied WantedResponse
+  | VibeRefused ErrorMessage
+  -- | Back to the session sheet without changing it
+  | CancelEdit
+  -- | Put the vibe back to what this person changed it from
+  | UndoVibeChange
   | DismissWarning
 
 derive instance Eq Message

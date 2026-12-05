@@ -10,11 +10,11 @@ import Effect.Class (liftEffect)
 import Flame.Renderer.String (render)
 import Tender.Effects (Effect(..), toastSlide)
 import Tender.Message (Message(..), SessionMessage(..))
-import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..))
-import Tender.Types (RestaurantId(..), SessionId(..), UserId(..))
+import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), VibeNews(..), draftOf, loadingDraft)
+import Tender.Types (RestaurantId(..), Revision(..), SessionId(..), UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.View (view)
-import Test.Fixtures (bare, blankPicker, decided, friend, kelowna, kelownaPlace, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, yes)
+import Test.Fixtures (bare, blankPicker, decided, friend, kelowna, kelownaPlace, lobbyAt, matchedOn, me, nope, patio, veggie, restaurant, step, swiper, yes)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual, shouldSatisfy)
 
@@ -59,6 +59,58 @@ spec = do
     it "shows who's here in the header, even before anyone else joins" do
       renders (Active swiper (Swiping (restaurant "a"))) "aria-label=\"Session: 1 here\""
       renders (Active swiper { presence { people = [ me, { you: false, status: Status.Swiping, swiped: 3, left: Just 12 } ] } } (Swiping (restaurant "a"))) ">F1<"
+    it "offers to change the vibe from the session sheet, and shows the editor" do
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Change the vibe"
+      renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Anything goes"
+      let draft = (draftOf lobbyAt.vibe { chips = [ "patio" ], craving = Just "tacos", ceiling = Just 20, choices = [ patio, veggie ], ceilings = [ 20, 30 ] })
+      -- A chosen chip is pressed and ticked; one not chosen is neither
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "<path d=\"M20 6 9 17l-5-5\" /></svg>☀️ Patio</button>"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"false\">🥦 Veggie</button>"
+      -- One price at a time, as radio buttons, the chosen one ticked
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "<legend class=\"mb-2 font-display text-lg\">Price per person</legend>"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "type=\"radio\" name=\"vibe-edit-price\" checked=\"checked\">"
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "<path d=\"M20 6 9 17l-5-5\" /></svg>Under $20</span>"
+      -- Off until something changes
+      renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "disabled=\"disabled\" aria-busy=\"false\">"
+      renders (Active swiper { sheet = Just (VibeEditor draft { craving = "sushi" }) } (Swiping (restaurant "a"))) "aria-busy=\"false\"><svg"
+      renders (Active swiper { sheet = Just (VibeEditor (loadingDraft Nothing swiper.wanted)) } (Swiping (restaurant "a"))) "Getting the group&#39;s vibe…"
+      renders (Active swiper { sheet = Just (VibeEditor draft { status = Saving }) } (Swiping (restaurant "a"))) "Changing…"
+      renders (Active swiper { sheet = Just (VibeEditor draft { status = Refused "Too many changes" }) } (Swiping (restaurant "a"))) "Too many changes"
+
+    it "offers a different vibe when nothing is left, first once the search can't go further" do
+      -- Below searching further while that's possible
+      renders (Active swiper NoneLeft) "Search further (up to 10 km)"
+      renders (Active swiper NoneLeft) ">Change the vibe</button>"
+      -- The main action once it can't
+      renders (Active swiper { reach { radius = 50000.0 } } NoneLeft) "bg-brand-500 text-white shadow-pop hover:bg-brand-600\"><svg class=\"w-5 h-5\""
+
+    it "says how many changes the group has left, and stops at none" do
+      let editing left = Active swiper { sheet = Just (VibeEditor (draftOf lobbyAt.vibe) { craving = "sushi" }), changesLeft = left } (Swiping (restaurant "a"))
+      renders (editing (Just 2)) "2 changes left this hour"
+      renders (editing (Just 1)) "1 change left this hour"
+      renders (editing (Just 0)) "The group has used this hour&#39;s changes. Try again later."
+      renders (editing (Just 0)) "disabled=\"disabled\" aria-busy=\"false\">"
+      rendersNot (editing Nothing) "left this hour"
+
+    it "says when someone changed the vibe" do
+      let wanted = { vibe: [ patio ], craving: Just "tacos", ceiling: Just 20, rev: Revision 1 }
+      let
+        after n = { places: n, afterThis: true }
+        theyChanged rev fresh = Active swiper { vibeNews = Just (TheyChanged rev fresh), wanted = wanted } (Swiping (restaurant "a"))
+      renders (theyChanged (Revision 1) (after 14)) "The vibe changed: Under $20 · ☀️ Patio · “tacos”. 14 new places fit it, after this card."
+      renders (theyChanged (Revision 1) (after 1)) "1 new place fits it, after this card."
+      -- Out of cards, the new ones start at once, so there's no "after"
+      renders (theyChanged (Revision 1) { places: 3, afterThis: false }) "3 new places fit it.<"
+      -- A change that brought nothing new says so, rather than promise cards
+      renders (theyChanged (Revision 1) (after 0)) "You&#39;ve seen every place that fits it."
+      renders (Active swiper { vibeNews = Just (TheyChanged (Revision 0) (after 2)) } (Swiping (restaurant "a"))) "The vibe changed: anything goes."
+      -- Floating over the cards, so the card doesn't move
+      renders (theyChanged (Revision 0) (after 2)) "fixed inset-x-4 z-10"
+      -- The person who changed it can undo it
+      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted (after 2)), wanted = wanted } (Swiping (restaurant "a"))) "You changed the vibe: Under $20"
+      renders (Active swiper { vibeNews = Just (YouChanged (Revision 1) swiper.wanted (after 2)), wanted = wanted } (Swiping (restaurant "a"))) "aria-label=\"Undo the change to the vibe\">Undo</button>"
+      rendersNot (theyChanged (Revision 1) (after 2)) "aria-label=\"Undo the change to the vibe\">Undo</button>"
+
     it "shows one notice at a time, unsent swipes before the location warning" do
       renders (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "Your swipes are saved"
       rendersNot (Active swiper { loc = Nothing, outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))) "get your location"
@@ -90,6 +142,11 @@ spec = do
     it "offers undo when out of restaurants" do
       renders (Active swiper { history = [ nope "a" ] } NoneLeft) "Undo last swipe"
       rendersNot (Active swiper NoneLeft) "Undo last swipe"
+    it "keeps undo in place, busy, while it's on its way when out of restaurants" do
+      let undoing = Active swiper { history = [ nope "a" ], outbox { waiting = true } } NoneLeft
+      renders undoing "disabled=\"disabled\" aria-busy=\"true\""
+      renders undoing "Bringing back…"
+      rendersNot (Active swiper { history = [ nope "a" ], outbox { unsent = [ { id: RestaurantId "b", liked: false } ] } } NoneLeft) "Undo last swipe"
     it "brings a card back from the side it left, and says so" do
       renders (Active swiper { returned = Just (nope "a") } (Swiping (restaurant "a"))) "animate-back-left"
       renders (Active swiper { returned = Just (yes "a") } (Swiping (restaurant "a"))) "animate-back-right"
@@ -135,8 +192,11 @@ spec = do
       renders (InLobby lobbyAt { vibe { ceiling = Just 30 } }) "bg-brand-500 text-white\">Under $30"
     it "shows the price ceiling with the vibe while swiping, and why nothing's left" do
       renders (Active swiper { sheet = Just SessionSheet, wanted { ceiling = Just 30 } } (Swiping (restaurant "a"))) ">Under $30<"
-      renders (Active swiper { wanted { ceiling = Just 30 } } NoneLeft) "Only places under $30 a person"
-      rendersNot (Active swiper NoneLeft) "Only places under"
+      renders (Active swiper { wanted { ceiling = Just 30 } } NoneLeft) "You&#39;ve seen every place that fits</h1><p class=\"font-bold\">Under $30</p>"
+      renders (Active swiper { wanted { ceiling = Just 30, vibe = [ patio ] } } NoneLeft) "Under $30 · ☀️ Patio"
+      -- Without a vibe, it's the places nearby that have run out
+      renders (Active swiper NoneLeft) "That&#39;s everything nearby"
+      rendersNot (Active swiper NoneLeft) "every place that fits"
     it "shows the QR code full screen when tapped" do
       renders (InLobby lobbyAt { sheet = Just BigQR }) "Tap to close"
     it "shows the restaurant while swiping" do
