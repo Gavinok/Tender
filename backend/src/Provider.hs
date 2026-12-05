@@ -35,14 +35,16 @@ searchWithFallback :: (String -> IO ()) -> [Provider] -> Search -> IO (Maybe Sea
 searchWithFallback warn providers l = go False providers
   where
     withDistance centre r = r{distance = Just (metres centre (location r))}
+    -- Without the places decided on, which can be dozens of ids
+    described = "near " ++ show (searchLoc l) ++ " within " ++ show (searchRadius l) ++ " m, past " ++ show (searchInner l) ++ " m, chips " ++ show (searchChips l) ++ ", craving " ++ show (searchCraving l) ++ ", ceiling " ++ show (searchCeiling l) ++ maybe "" (const ", for more") (searchFrom l)
     go answered [] = pure (if answered then Just (Searched [] 0 Nothing) else Nothing)
     go answered (p : rest) = do
         found <- searchNear p l
         case found of
             Right s@(Searched rs@(_ : _) _ _) -> pure (Just s{searchedPlaces = map (withDistance (searchLoc l)) rs})
             Right (Searched [] _ _) -> do
-                warn $ T.unpack (providerName p) ++ " found nothing near " ++ show l
+                warn $ T.unpack (providerName p) ++ " found nothing " ++ described
                 go True rest
             Left e -> do
-                warn $ T.unpack (providerName p) ++ " search near " ++ show l ++ " failed: " ++ show e
+                warn $ T.unpack (providerName p) ++ " search " ++ described ++ " failed: " ++ show e
                 go answered rest
