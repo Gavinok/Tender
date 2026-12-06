@@ -255,9 +255,7 @@ inSession swiper screen = case _ of
       again = After (seconds next.presence.heartbeatIn) (Session Heartbeat)
       -- Someone changed the vibe since the cards came: search with it,
       -- unless that search is already on its way
-      changed = case heard of
-        Just h -> h.vibeRev > swiper.wanted.rev && not (reloading swiper.searching)
-        Nothing -> false
+      changed = maybe false (\h -> h.vibeRev > swiper.wanted.rev && not (reloading swiper.searching)) heard
       latest = if changed then next { searching = Just (Reloading Nothing) } else next
       searchAgain = guard changed [ SearchAgain swiper.user swiper.loc ]
     in
@@ -368,4 +366,4 @@ inSession swiper screen = case _ of
   editing change = case swiper.sheet of
     Just (VibeEditor d) | editable d -> Active swiper { sheet = Just (VibeEditor (change d)) } screen /\ []
     _ -> unchanged []
-  showing id = map (\t -> t.match.id) swiper.toast == Just id
+  showing id = map _.match.id swiper.toast == Just id

@@ -87,7 +87,7 @@ hoursList week =
   HE.div [ HA.class' "flex flex-col gap-2 border-t-2 border-ink/10 pt-3" ]
     [ HE.h4 [ HA.class' "font-display text-lg" ] [ HE.text "Hours" ]
     , HE.ul [ HA.class' "flex flex-col gap-0.5 text-sm" ]
-        (mapWithIndex (\i line -> HE.li [ HA.class' (if i == 0 then "font-bold" else "text-ink/70") ] [ HE.text line ]) week)
+        (mapWithIndex (\i line -> HE.li [ HA.class' if i == 0 then "font-bold" else "text-ink/70" ] [ HE.text line ]) week)
     ]
 
 reviewList :: ∀ a. Array Review -> Html a

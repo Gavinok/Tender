@@ -70,7 +70,7 @@ vibeEditor changesLeft draft =
     HE.button
       [ HA.class' (option on)
       , HA.onClick (Session (EditChip c.id))
-      , HA.createAttribute "aria-pressed" (if on then "true" else "false")
+      , HA.createAttribute "aria-pressed" if on then "true" else "false"
       ]
       (marked on c.label)
     where

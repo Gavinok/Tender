@@ -2,6 +2,7 @@ module Tender.View (view) where
 
 import Prelude
 
+import Control.Alternative (guard)
 import Data.Array (elem, head, length)
 import Data.Foldable (fold, foldMap)
 import Data.Maybe (Maybe(..), isJust)
@@ -24,7 +25,7 @@ import Tender.View.States (cardSkeleton, needLocation, outOfRestaurants, problem
 
 -- | Undo, when the newest swipe can be taken back now
 undoIn :: Swiper -> Screen -> Maybe Message
-undoIn swiper screen = if canUndo swiper screen then Just (Session Undo) else Nothing
+undoIn swiper screen = guard (canUndo swiper screen) $> Session Undo
 
 -- | What undo would take back, e.g. "Undo nope on Pho Real"
 undoLabel :: Swiper -> String
@@ -71,10 +72,9 @@ inSession :: Swiper -> Screen -> Html Message
 inSession swiper screen =
   page { matches: Just { count: length swiper.matches, open: Session ToggleMatches }, newSession: Nothing, session: Just (sessionButton swiper.presence.people (Session ToggleSession)), fill: true } $
     [ announcement
-        ( case screen of
-            Matched r -> Just r
-            _ -> Nothing
-        )
+        case screen of
+          Matched r -> Just r
+          _ -> Nothing
     , notice swiper
     , broughtBack swiper
     , inFront swiper screen
@@ -96,13 +96,11 @@ inFront swiper screen = case screen of
       , fits: wantedParts swiper.wanted
       -- Stays while the undo is on its way, so a tap is seen to have
       -- done something and the buttons below don't move up under a thumb
-      , undo: if undoable swiper then Just { busy: swiper.outbox.waiting, run: Session Undo } else Nothing
+      , undo: guard (undoable swiper) $> { busy: swiper.outbox.waiting, run: Session Undo }
       , changeVibe: Session EditVibe
       -- Only once there are no more nearby: farther is the last resort
       , further:
-          if swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.more then
-            Just { label: searchFurther swiper, search: Session SearchFurther }
-          else Nothing
+          guard (swiper.reach.radius < swiper.reach.maxRadius && not swiper.reach.more) $> { label: searchFurther swiper, search: Session SearchFurther }
       }
   Swiping r ->
     HE.div [ HA.class' "flex max-h-[52rem] min-h-0 flex-1 flex-col gap-4" ]
