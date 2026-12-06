@@ -97,7 +97,7 @@ searchingNear { place, locked, changed } { open } =
                 -- Its tap area reaches over the text above and below, so it's
                 -- 44px tall without making the line any taller
                 [ HE.button [ HA.class' "relative shrink-0 font-bold text-ink underline before:absolute before:-inset-x-1 before:-inset-y-3 before:content-['']", HA.onClick open ]
-                    [ HE.text (if isJust place then "Change" else "Somewhere else?") ]
+                    [ HE.text if isJust place then "Change" else "Somewhere else?" ]
                 ]
         )
     , HE.p [ HA.class' "sr-only", HA.createAttribute "role" "status" ]

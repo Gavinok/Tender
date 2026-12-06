@@ -8,7 +8,7 @@ import Data.Foldable (foldMap)
 
 import Data.Array (drop, filter, foldl, length, snoc, take)
 import Data.Int (round, toNumber)
-import Data.Maybe (Maybe(..))
+import Data.Maybe (Maybe(..), maybe)
 import Data.String (joinWith)
 import Flame (Html)
 import Flame.Html.Attribute as HA
@@ -113,9 +113,7 @@ state p = case p.status, p.left of
 
 -- | How much of what they were shown they've decided on, as a percentage
 percent :: Person -> Int
-percent p = case p.left of
-  Nothing -> 0
-  Just n -> if p.swiped + n == 0 then 0 else round (100.0 * toNumber p.swiped / toNumber (p.swiped + n))
+percent p = maybe 0 (\n -> if p.swiped + n == 0 then 0 else round (100.0 * toNumber p.swiped / toNumber (p.swiped + n))) p.left
 
 progress :: ∀ a. Person -> Html a
 progress p = case p.left of

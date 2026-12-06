@@ -50,7 +50,7 @@ actionButton r msg =
     [ HA.class' (base <> " " <> variantClasses r.variant <> " disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none")
     , HA.onClick msg
     , HA.disabled (not r.enabled)
-    , HA.createAttribute "aria-busy" (if r.busy then "true" else "false")
+    , HA.createAttribute "aria-busy" if r.busy then "true" else "false"
     ]
     (content r.icon r.label)
 

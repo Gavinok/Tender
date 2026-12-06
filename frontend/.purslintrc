@@ -1,0 +1,23 @@
+# purslint configuration
+# Add rule names (one per line) to disable them.
+#
+# Disabled rules:
+# - UseApplyFlipped / UseDollar: noisy style preferences
+# - LetToDo / LetToWhere / UseCaseOf: opinionated refactors (LetToDo also reports bogus columns)
+# - RedundantId: false positive on qualified HTML attribute `HA.id "..."`
+UseApplyFlipped
+UseDollar
+LetToDo
+LetToWhere
+UseCaseOf
+RedundantId
+# - UseTupleNested: Tuple is used deliberately in the tests' expectations
+# - RedundantDo: the specs keep `do` after `it` for every test, one line or many
+# - ForeignImplSuffix / CurriedForeignImport: the FFI wrappers are small and
+#   already typed where they're imported
+# - ModuleLength: a hint, not something to fail the build on
+UseTupleNested
+RedundantDo
+ForeignImplSuffix
+CurriedForeignImport
+ModuleLength

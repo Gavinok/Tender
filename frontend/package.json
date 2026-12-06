@@ -15,7 +15,7 @@
     "purescript": "0.15.17",
     "purescript-linter": "1.2.1",
     "purs-tidy": "0.11.1",
-    "purslint": "0.1.0",
+    "purslint": "0.2.4",
     "spago": "^1.0.5",
     "tailwindcss": "^3.3.3",
     "typescript": "^6.0.3",
@@ -29,6 +29,6 @@
   "name": "tender",
   "private": true,
   "scripts": {
-    "lint": "eslint . && tsc -p . && purescript-linter && node -e 'import(\"./node_modules/purslint/dist/purelint.js\")' src test"
+    "lint": "eslint . && tsc -p . && purescript-linter && purslint src test"
   }
 }

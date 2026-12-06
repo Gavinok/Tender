@@ -62,7 +62,7 @@ spec = do
     it "offers to change the vibe from the session sheet, and shows the editor" do
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Change the vibe"
       renders (Active swiper { sheet = Just SessionSheet } (Swiping (restaurant "a"))) "Anything goes"
-      let draft = (draftOf lobbyAt.vibe { chips = [ "patio" ], craving = Just "tacos", ceiling = Just 20, choices = [ patio, veggie ], ceilings = [ 20, 30 ] })
+      let draft = draftOf lobbyAt.vibe { chips = [ "patio" ], craving = Just "tacos", ceiling = Just 20, choices = [ patio, veggie ], ceilings = [ 20, 30 ] }
       -- A chosen chip is pressed and ticked; one not chosen is neither
       renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "<path d=\"M20 6 9 17l-5-5\" /></svg>☀️ Patio</button>"
       renders (Active swiper { sheet = Just (VibeEditor draft) } (Swiping (restaurant "a"))) "aria-pressed=\"false\">🥦 Veggie</button>"

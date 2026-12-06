@@ -187,7 +187,7 @@ vibeBox l@{ vibe } on =
       , HA.type' "text"
       , HA.id "craving"
       , HA.class' "h-8 min-w-[8rem] flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-ink/50 disabled:text-ink/70"
-      , HA.placeholder (if null chosen && not (isJust vibe.craving) then "What are you in the mood for?" else "Anything else?")
+      , HA.placeholder if null chosen && not (isJust vibe.craving) then "What are you in the mood for?" else "Anything else?"
       , HA.value (guard vibeOpen draft)
       , HA.onFocus on.open
       , HA.onInput on.draft

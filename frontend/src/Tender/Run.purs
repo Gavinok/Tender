@@ -84,7 +84,7 @@ run = case _ of
   Locate session user -> Just <<< Started session user <$> geolocation
   StartAt session user place -> setPlace session (Just place) $> Just (Started session user (Right (locOf place)))
   SendSwipe user decision -> do
-    liftEffect $ flyOut (if decision.liked then Swipe.Right else Swipe.Left)
+    liftEffect $ flyOut if decision.liked then Swipe.Right else Swipe.Left
     decide user decision.id decision.liked <#> Just <<< either (swipeFailed decision) (Session <<< Decided decision)
   Resend user d -> decide user d.id d.liked >>= either resendFailed (const (pure (Just (Session Resent))))
   TakeBack user swipe -> undo user swipe.restaurant.id <#> Just <<< Session <<< Undid swipe <<< either (const Nothing) Just
