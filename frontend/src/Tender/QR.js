@@ -18,7 +18,15 @@ const sized = (svg) => {
 };
 
 /**
+ * Empty when the text is too long for a QR code, as renderSVG throws then
+ * and PureScript can't catch it in a view
  * @param {string} text
  * @returns {string}
  */
-export const qrDataUrl = (text) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sized(renderSVG(text)))}`;
+export const qrDataUrl = (text) => {
+  try {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sized(renderSVG(text)))}`;
+  } catch {
+    return "";
+  }
+};
