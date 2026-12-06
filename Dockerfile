@@ -35,6 +35,14 @@ RUN npx spago bundle \
  && npx parcel build assets/index.html --dist-dir dist --public-url / --no-source-maps \
  && cp assets/og.png dist/og.png
 
+# --- Litestream, which keeps the database in Cloud Storage (deploy/start) ---
+FROM debian:bookworm-slim AS litestream
+ARG LITESTREAM_VERSION=0.5.19
+ARG LITESTREAM_SHA256=35d6df14ea5462e442a56f819318a6fd305ae7d9f8a5d9b71b27662124c2ec87
+ADD https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-x86_64.tar.gz /tmp/litestream.tar.gz
+RUN echo "${LITESTREAM_SHA256}  /tmp/litestream.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/litestream.tar.gz -C /usr/local/bin litestream
+
 # --- Runtime ---
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -42,11 +50,15 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=backend /build/tender-server /app/tender-server
 COPY --from=frontend /build/dist /app/frontend
-# Sessions only need to last as long as this instance, so the database lives
-# in /tmp. Cloud Run sets PORT.
+COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
+COPY deploy/litestream.yml /app/litestream.yml
+COPY deploy/start /app/start
+# The database lives in /tmp, in memory on Cloud Run. When the revision sets
+# TENDER_REPLICA, deploy/start keeps a copy in Cloud Storage with Litestream
+# and restores it on startup. Cloud Run sets PORT.
 ENV PORT=8080 \
     TENDER_LOG_FORMAT=json \
     TENDER_STATIC=/app/frontend \
     TENDER_DB=/tmp/tender.db
 USER nobody
-CMD ["/app/tender-server"]
+CMD ["/app/start"]

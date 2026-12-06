@@ -1,0 +1,52 @@
+#!/bin/sh
+# Starts the server. With TENDER_REPLICA set, first restores the database
+# from Cloud Storage, then runs the server under Litestream, which keeps the
+# copy up to date and syncs once more on shutdown.
+#
+# Each revision keeps its copy in a place of its own, $TENDER_REPLICA/<its
+# name>, because during a deploy the old revision runs on for a while: two
+# writers on one copy overwrite each other's uploads, which can corrupt it.
+# A new revision starts from the copy of the one it replaces
+# (TENDER_RESTORE_FROM, set by the deploy); a restart of the same revision,
+# after scaling to zero, from its own.
+set -eu
+
+if [ -z "${TENDER_REPLICA:-}" ]; then
+  exec /app/tender-server
+fi
+
+: "${K_REVISION:?Cloud Run sets K_REVISION to the name of the revision}"
+TENDER_REPLICA_URL="$TENDER_REPLICA/$K_REVISION"
+export TENDER_REPLICA_URL
+
+log() {
+  printf '{"severity":"%s","message":"%s"}\n' "$1" "$2"
+}
+
+restore() {
+  litestream restore -if-db-not-exists -if-replica-exists -o "$TENDER_DB" "$1"
+}
+
+forget() {
+  rm -f "$TENDER_DB" "$TENDER_DB-wal" "$TENDER_DB-shm"
+}
+
+# This revision's own copy can't be read: writing on top of it would mix two
+# histories, so run without keeping one. Losing sessions is better than
+# corrupting the copy, or being down.
+if ! restore "$TENDER_REPLICA_URL"; then
+  log ERROR "Restoring $TENDER_REPLICA_URL failed, so this instance runs without keeping a copy"
+  forget
+  exec /app/tender-server
+fi
+
+if [ ! -e "$TENDER_DB" ] && [ -n "${TENDER_RESTORE_FROM:-}" ] && [ "$TENDER_RESTORE_FROM" != "$K_REVISION" ]; then
+  if restore "$TENDER_REPLICA/$TENDER_RESTORE_FROM"; then
+    log INFO "Started from $TENDER_RESTORE_FROM's copy"
+  else
+    log WARNING "Restoring $TENDER_RESTORE_FROM's copy failed, so this revision starts empty"
+    forget
+  fi
+fi
+
+exec litestream replicate -config /app/litestream.yml -exec /app/tender-server
