@@ -1,6 +1,6 @@
 {-# LANGUAGE DeriveAnyClass #-}
 
-module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneOlderThan, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, vibeRev, Wanted (..), sameWanted, currentWanted, changeWanted, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
+module Db (initDb, initSchema, DbPool, openPool, withConn, addUserToDb, joinSession, maxPerSession, pruneInactiveFor, touchEvery, migrations, sessionLocation, getPlace, setPlace, getCraving, setCraving, getCeiling, setCeiling, sessionRadius, widenSearch, decidedBy, getVibe, setVibe, vibeRev, Wanted (..), sameWanted, currentWanted, changeWanted, recordDecision, isMatch, matchesFor, othersLiked, sessionMembers, Decision (..), getUser, Undo (..), undoDecision) where
 
 import Control.Applicative ((<|>))
 import Control.Exception (bracket)
@@ -116,6 +116,12 @@ migrations =
       ["ALTER TABLE session_vibes ADD COLUMN ceiling INTEGER"]
     , -- 11: counts changes to the vibe while swiping, so everyone's next search follows
       ["ALTER TABLE session_vibes ADD COLUMN rev INTEGER NOT NULL DEFAULT 0"]
+    ,
+        [ -- 12: when each session was last used, so it expires whole once nobody uses it
+          "CREATE TABLE session_activity (session TEXT PRIMARY KEY, active INTEGER NOT NULL)"
+        , -- Sessions already here were last used when anyone joined or changed the vibe or place
+          "INSERT INTO session_activity (session, active) SELECT session, max(t) FROM (SELECT session, joined AS t FROM users UNION ALL SELECT session, updated FROM session_vibes UNION ALL SELECT session, updated FROM session_places) GROUP BY session"
+        ]
     ]
 
 addUserToDb :: Connection -> U.User -> IO ()
@@ -136,7 +142,7 @@ the limit.
 joinSession :: Connection -> U.SessionId -> Maybe U.UserId -> IO (Maybe U.UserId)
 joinSession conn s returning = withImmediateTransaction conn $ do
     known <- maybe (pure Nothing) (getUser conn) returning
-    case known of
+    joined <- case known of
         Just u | U.session u == s -> pure (Just (U.userId u))
         _ -> do
             members <- query conn "SELECT count(*) FROM users WHERE session = ?" (Only s)
@@ -146,19 +152,55 @@ joinSession conn s returning = withImmediateTransaction conn $ do
                     uid <- U.newUserId
                     addUserToDb conn (U.User uid s)
                     pure (Just uid)
+    forM_ joined (const (touchSession conn s))
+    pure joined
 
-{- | Delete people who joined more than the given number of seconds ago,
-with their likes, and sessions and vibes nobody is in anymore. Sessions
-only last as long as a meal decision, so a day is plenty.
+-- | Seconds between recording that a session was used, so a run of swipes doesn't rewrite it each time
+touchEvery :: Int
+touchEvery = 5 * 60
+
+{- | Record that the session was used now, unless that was recorded in the
+last few minutes. Joining, swiping, searching and changing the vibe count;
+heartbeats don't, as everyone sends one every few seconds.
 -}
-pruneOlderThan :: Connection -> Int -> IO ()
-pruneOlderThan conn secs = withTransaction conn $ do
+touchSession :: Connection -> U.SessionId -> IO ()
+touchSession conn s =
+    execute
+        conn
+        "INSERT INTO session_activity (session, active) VALUES (?, strftime('%s', 'now')) ON CONFLICT (session) DO UPDATE SET active = excluded.active WHERE excluded.active - session_activity.active >= ?"
+        (s, touchEvery)
+
+-- | The same, for the session the user is in
+touchSessionOf :: Connection -> U.UserId -> IO ()
+touchSessionOf conn u =
+    execute
+        conn
+        "INSERT INTO session_activity (session, active) SELECT session, strftime('%s', 'now') FROM users WHERE userId = ? ON CONFLICT (session) DO UPDATE SET active = excluded.active WHERE excluded.active - session_activity.active >= ?"
+        (u, touchEvery)
+
+{- | Delete sessions nobody has used for the given number of seconds, each
+whole: its people and their likes, its vibe, place and search area.
+Sessions only last as long as a meal decision, so a day is plenty. Rows
+of a session with no use recorded go by their own age instead.
+-}
+pruneInactiveFor :: Connection -> Int -> IO ()
+pruneInactiveFor conn secs = withTransaction conn $ do
     let cutoff = "strftime('%s', 'now') - ?"
-    execute conn (fromString ("DELETE FROM decisions WHERE userId IN (SELECT userId FROM users WHERE joined < " ++ cutoff ++ ")")) (Only secs)
-    execute conn (fromString ("DELETE FROM users WHERE joined < " ++ cutoff)) (Only secs)
+        inactive = "(SELECT session FROM session_activity WHERE active < " ++ cutoff ++ ")"
+        untracked = "(SELECT session FROM session_activity)"
+        run sql = execute conn (fromString sql) (Only secs)
+    run ("DELETE FROM decisions WHERE userId IN (SELECT userId FROM users WHERE session IN " ++ inactive ++ ")")
+    run ("DELETE FROM users WHERE session IN " ++ inactive)
+    run ("DELETE FROM sessions WHERE session IN " ++ inactive)
+    run ("DELETE FROM session_vibes WHERE session IN " ++ inactive)
+    run ("DELETE FROM session_places WHERE session IN " ++ inactive)
+    run ("DELETE FROM session_activity WHERE active < " ++ cutoff)
+    -- Anything a write forgot to record as use, so nothing stays forever
+    run ("DELETE FROM decisions WHERE userId IN (SELECT userId FROM users WHERE joined < " ++ cutoff ++ " AND session NOT IN " ++ untracked ++ ")")
+    run ("DELETE FROM users WHERE joined < " ++ cutoff ++ " AND session NOT IN " ++ untracked)
     execute_ conn "DELETE FROM sessions WHERE session NOT IN (SELECT session FROM users)"
-    execute conn (fromString ("DELETE FROM session_vibes WHERE updated < " ++ cutoff ++ " AND session NOT IN (SELECT session FROM users)")) (Only secs)
-    execute conn (fromString ("DELETE FROM session_places WHERE updated < " ++ cutoff ++ " AND session NOT IN (SELECT session FROM users)")) (Only secs)
+    run ("DELETE FROM session_vibes WHERE updated < " ++ cutoff ++ " AND session NOT IN (SELECT session FROM users)")
+    run ("DELETE FROM session_places WHERE updated < " ++ cutoff ++ " AND session NOT IN (SELECT session FROM users)")
 
 {- | Where the session searches for restaurants: the first location anyone
 in it sent. Everyone else gets that one too, so they all see the same
@@ -168,6 +210,7 @@ has sent one.
 -}
 sessionLocation :: Connection -> U.SessionId -> Maybe Loc -> IO (Maybe Loc)
 sessionLocation conn s sent = do
+    touchSession conn s
     -- Where the group said they're eating wins over anyone's location
     chosen <- getPlace conn s
     forM_ ((placeLoc <$> chosen) <|> sent) $ \(Loc lat lon) ->
@@ -188,6 +231,7 @@ locations. Like the vibe, it locks once someone starts swiping.
 -}
 setPlace :: Connection -> U.SessionId -> Maybe Place -> IO ()
 setPlace conn s place = withTransaction conn $ do
+    touchSession conn s
     (_, locked) <- getVibe conn s
     unless locked $ case place of
         Nothing -> execute conn "DELETE FROM session_places WHERE session = ?" (Only s)
@@ -208,6 +252,7 @@ getCraving conn s = do
 -- | Set or clear the craving. Like the chips, it locks once someone starts swiping.
 setCraving :: Connection -> U.SessionId -> Maybe Text -> IO ()
 setCraving conn s wanted = withImmediateTransaction conn $ do
+    touchSession conn s
     (_, locked) <- getVibe conn s
     unless locked $
         execute
@@ -226,6 +271,7 @@ getCeiling conn s = do
 -- | Set or clear the price ceiling. Like the chips, it locks once someone starts swiping.
 setCeiling :: Connection -> U.SessionId -> Maybe Ceiling -> IO ()
 setCeiling conn s most = withImmediateTransaction conn $ do
+    touchSession conn s
     (_, locked) <- getVibe conn s
     unless locked $
         execute
@@ -263,6 +309,7 @@ so it doesn't send everyone searching.
 -}
 changeWanted :: Connection -> U.SessionId -> [Chip] -> Maybe Text -> Maybe Ceiling -> IO (Bool, Wanted)
 changeWanted conn s chips wanted most = withImmediateTransaction conn $ do
+    touchSession conn s
     same <- sameWanted chips wanted most <$> currentWanted conn s
     unless same $
         execute
@@ -311,6 +358,7 @@ waiting, if another write lands in between.
 -}
 setVibe :: Connection -> U.SessionId -> [Chip] -> IO ([Chip], Bool)
 setVibe conn s chips = withImmediateTransaction conn $ do
+    touchSession conn s
     (_, locked) <- getVibe conn s
     if locked
         then getVibe conn s
@@ -332,7 +380,7 @@ data Decision = Decision
 
 -- | Record a decision, replacing any earlier one for the same restaurant
 recordDecision :: Connection -> Decision -> IO ()
-recordDecision conn =
+recordDecision conn d = do
     execute
         conn
         ( mconcat
@@ -340,6 +388,8 @@ recordDecision conn =
             , "ON CONFLICT (userId, restaurantId) DO UPDATE SET liked = excluded.liked"
             ]
         )
+        d
+    touchSessionOf conn (userId d)
 
 -- | What undoing a decision did
 data Undo
@@ -359,6 +409,7 @@ first, so a like from someone else can't land in between.
 -}
 undoDecision :: Connection -> U.User -> RestaurantId -> IO Undo
 undoDecision conn u r = withImmediateTransaction conn $ do
+    touchSessionOf conn (U.userId u)
     decided <- query conn "SELECT liked FROM decisions WHERE userId = ? AND restaurantId = ?" (U.userId u, r)
     case decided of
         [] -> pure NothingToUndo

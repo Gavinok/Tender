@@ -248,22 +248,26 @@ server = do
         unless (format == Just "json") $ middleware logStdout
         app (Env pool providers placesKey static limits logAt presence (findPlaces <$> placesKey) more)
 
-{- | Delete sessions older than a day, every hour, so the database (in
-memory on Cloud Run) doesn't grow for as long as the server runs. Should
-the thread die anyway, the server goes down with it rather than carrying
-on without pruning.
+{- | Delete sessions nobody has used for a day, at startup and then every
+hour, so the database doesn't grow for as long as it's kept. At startup
+too, as Cloud Run stops an idle instance well before an hour has passed.
+Should the thread die anyway, the server goes down with it rather than
+carrying on without pruning.
 -}
 pruneHourly :: Logger -> DbPool -> Presence -> IORef (Map.Map U.UserId Carry) -> IO ()
-pruneHourly logAt pool presence more = link =<< async (forever prune)
+pruneHourly logAt pool presence more = link =<< async (forever (prune >> threadDelay (60 * 60 * 1000000)))
   where
     prune = do
-        threadDelay (60 * 60 * 1000000)
         pruneStale (60 * 60) presence
         -- Where searches left off, for people still about
         (_, about) <- lookupAll presence
         atomicModifyIORef' more (\m -> (Map.restrictKeys m (Map.keysSet about), ()))
-        result <- try (withConn pool (`pruneOlderThan` (24 * 60 * 60)))
+        result <- try (withConn pool (`pruneInactiveFor` sessionLifetime))
         either (\e -> logAt Error ("Pruning failed: " ++ show (e :: SomeException))) pure result
+
+-- | Seconds a session lasts once nobody uses it: long enough for a meal decision
+sessionLifetime :: Int
+sessionLifetime = 24 * 60 * 60
 
 {- | A number from the environment, or the default when it isn't set.
 Anything else stops the server, saying which setting is wrong.

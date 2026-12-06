@@ -2,6 +2,7 @@
 
 module Main (main) where
 
+import Control.Monad (forM_, void)
 import Data.Aeson (Value (Array, Null, String), eitherDecode, object, toJSON)
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (Parser, Value (Object), parseEither)
@@ -12,7 +13,7 @@ import Data.String (IsString (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
-import Database.SQLite.Simple (Connection, Only (..), execute_, query_, withConnection)
+import Database.SQLite.Simple (Connection, Only (..), execute, execute_, query, query_, withConnection)
 import Limits (Limit (..), left, rememberAt, seenAt, spend)
 import Network.HTTP.Simple (parseRequest_, setRequestHeaders)
 import Test.Hspec
@@ -446,23 +447,79 @@ main = hspec $ do
             joinSession conn s Nothing `shouldReturn` Nothing
             joinSession conn s (Just u) `shouldReturn` Just u
 
-    describe "pruneOlderThan" $ do
-        it "deletes old people with their likes and their sessions, keeping recent ones" $ withTestDb $ \conn -> do
+    describe "pruneInactiveFor" $ do
+        let lastUse conn sid = query conn "SELECT active FROM session_activity WHERE session = ?" (Only sid) :: IO [Only Int]
+            unusedFor conn sid secs = execute conn "UPDATE session_activity SET active = active - ? WHERE session = ?" (secs :: Int, sid)
+            rowsOf conn sid table = query conn (fromString ("SELECT count(*) FROM " ++ table ++ " WHERE session = ?")) (Only sid) :: IO [Only Int]
+            tables = ["users", "sessions", "session_vibes", "session_places", "session_activity"]
+        it "deletes a session nobody has used for a day, whole, and keeps one in use" $ withTestDb $ \conn -> do
             (old, [o]) <- sessionWith conn 1
             (fresh, [f]) <- sessionWith conn 1
-            like conn o "a" >> like conn f "a"
-            _ <- sessionLocation conn old (Just (Loc 0 0))
-            _ <- sessionLocation conn fresh (Just (Loc 0 0))
-            _ <- setVibe conn old []
-            execute_ conn "UPDATE users SET joined = joined - 100000 WHERE rowid = 1"
-            execute_ conn "UPDATE session_vibes SET updated = updated - 100000"
-            pruneOlderThan conn 86400
-            fmap session <$> getUser conn o `shouldReturn` Nothing
-            fmap session <$> getUser conn f `shouldReturn` Just fresh
+            forM_ [(old, o), (fresh, f)] $ \(sid, u) -> do
+                like conn u "a"
+                -- The place first: starting to swipe locks it
+                setPlace conn sid (Just (Place "Here" (Loc 0 0)))
+                _ <- setVibe conn sid []
+                void (sessionLocation conn sid (Just (Loc 0 0)))
+            unusedFor conn old 100000
+            pruneInactiveFor conn 86400
             decidedBy conn o `shouldReturn` []
             decidedBy conn f `shouldReturn` ["a"]
-            query_ conn "SELECT count(*) FROM sessions" `shouldReturn` [Only (1 :: Int)]
-            query_ conn "SELECT count(*) FROM session_vibes" `shouldReturn` [Only (0 :: Int)]
+            forM_ tables $ \table -> do
+                rowsOf conn old table `shouldReturn` [Only 0]
+                rowsOf conn fresh table `shouldReturn` [Only 1]
+        it "keeps a session in use whole, though everyone in it joined over a day ago" $ withTestDb $ \conn -> do
+            (sid, [a, b]) <- sessionWith conn 2
+            like conn a "x" >> like conn b "x"
+            execute_ conn "UPDATE users SET joined = joined - 100000"
+            pruneInactiveFor conn 86400
+            isMatch conn sid "x" `shouldReturn` True
+        it "goes by the age of the rows of a session with no use recorded" $ withTestDb $ \conn -> do
+            (old, [o]) <- sessionWith conn 1
+            (fresh, [f]) <- sessionWith conn 1
+            execute conn "UPDATE users SET joined = joined - 100000 WHERE userId = ?" (Only o)
+            pruneInactiveFor conn 86400
+            fmap session <$> getUser conn o `shouldReturn` Nothing
+            fmap session <$> getUser conn f `shouldReturn` Just fresh
+            rowsOf conn old "users" `shouldReturn` [Only 0]
+        it "records use at most every few minutes" $ withTestDb $ \conn -> do
+            (sid, [u]) <- sessionWith conn 1
+            like conn u "a"
+            [Only first] <- lastUse conn sid
+            unusedFor conn sid 60
+            like conn u "b"
+            lastUse conn sid `shouldReturn` [Only (first - 60)]
+            unusedFor conn sid touchEvery
+            like conn u "c"
+            lastUse conn sid >>= (`shouldSatisfy` all ((>= first) . fromOnly))
+        it "counts joining, swiping, undoing, searching and changing the vibe or place as use" $ withTestDb $ \conn -> do
+            (sid, [u]) <- sessionWith conn 1
+            like conn u "a"
+            let uses =
+                    [ void (joinSession conn sid (Just u))
+                    , like conn u "b"
+                    , void (undoDecision conn (User u sid) "b")
+                    , setPlace conn sid Nothing
+                    , void (setVibe conn sid [])
+                    , setCraving conn sid (Just "tacos")
+                    , setCeiling conn sid Nothing
+                    , void (sessionLocation conn sid (Just (Loc 0 0)))
+                    , void (changeWanted conn sid [] (Just "ramen") Nothing)
+                    ]
+            forM_ uses $ \use -> do
+                execute conn "UPDATE session_activity SET active = 0 WHERE session = ?" (Only sid)
+                use
+                lastUse conn sid >>= (`shouldSatisfy` all ((> 0) . fromOnly))
+        it "records when sessions already in the database were last used, as the schema gains it" $ withConnection ":memory:" $ \conn -> do
+            forM_ (zip [1 :: Int ..] (take 11 migrations)) $ \(version, steps) -> do
+                mapM_ (execute_ conn) steps
+                execute_ conn (fromString ("PRAGMA user_version = " ++ show version))
+            sid <- newSessionId
+            u <- newUserId
+            execute conn "INSERT INTO users (userId, session, joined) VALUES (?, ?, 100)" (u, sid)
+            execute conn "INSERT INTO session_vibes (session, chips, updated) VALUES (?, '', 250)" (Only sid)
+            initSchema conn
+            lastUse conn sid `shouldReturn` [Only 250]
 
     describe "matchesFor" $ do
         it "lists what this user and someone else in the session both liked" $ withTestDb $ \conn -> do
@@ -683,6 +740,6 @@ main = hspec $ do
                 query_ conn "SELECT userId, restaurantId, liked FROM decisions ORDER BY userId"
                     `shouldReturn` [("u1", "a", True), ("u2", "b", True) :: (String, String, Bool)]
                 query_ conn "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
-                    `shouldReturn` [Only ("decisions" :: String), Only "session_places", Only "session_vibes", Only "sessions", Only "users"]
+                    `shouldReturn` [Only ("decisions" :: String), Only "session_activity", Only "session_places", Only "session_vibes", Only "sessions", Only "users"]
         it "can run more than once" $ withTestDb $ \conn ->
             initSchema conn `shouldReturn` ()
