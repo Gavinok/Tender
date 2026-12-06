@@ -83,6 +83,12 @@ PREVIEW_CAPS = TENDER_MAX_SEARCHES_PER_DAY=30,TENDER_MAX_PHOTOS_PER_DAY=300
 PREVIEWS_BUCKET = gs://$(PROJECT)-sessions-previews
 PRODUCTION_REPLICA = TENDER_REPLICA=
 PREVIEW_REPLICA = TENDER_REPLICA=$(PREVIEWS_BUCKET)/$(PREVIEW)
+# Each revision keeps its copy under its own name, and a new one starts
+# from the copy of the revision it replaces: these find that revision when
+# the deploy runs (empty for a preview's first)
+DESCRIBE = gcloud run services describe $(SERVICE) --project $(PROJECT) --region $(REGION) --format json
+SERVING_REVISION = $(DESCRIBE) | jq -r '[.status.traffic[] | select(.percent == 100) | .revisionName][0] // empty'
+TAGGED_REVISION = $(DESCRIBE) | jq -r --arg tag "$(PREVIEW)" '[.status.traffic[] | select(.tag == $$tag) | .revisionName][0] // empty'
 # Who each revision runs as. Each may only read the Places key and use its
 # own bucket, rather than the default compute account's Editor on the
 # whole project.
@@ -108,7 +114,7 @@ image:
 REVISION ?= $(TAG)
 deploy: image
 	gcloud run deploy $(SERVICE) $(RUN_FLAGS) --image $(IMAGE):$(TAG) \
-	  --revision-suffix $(REVISION) --service-account $(PRODUCTION_ACCOUNT) --update-env-vars $(PRODUCTION_CAPS),$(PRODUCTION_REPLICA)
+	  --revision-suffix $(REVISION) --service-account $(PRODUCTION_ACCOUNT) --update-env-vars $(PRODUCTION_CAPS),$(PRODUCTION_REPLICA),TENDER_RESTORE_FROM=$$($(SERVING_REVISION))
 	@# Named, not "latest", since a preview may have been deployed since
 	gcloud run services update-traffic $(SERVICE) --project $(PROJECT) --region $(REGION) --to-revisions $(SERVICE)-$(REVISION)=100
 
@@ -118,7 +124,7 @@ deploy-preview:
 	@test -n "$(PREVIEW)" || (echo "Set PREVIEW to the preview's tag" && exit 1)
 	$(MAKE) image IMAGE_NAME=$(PREVIEW_IMAGE)
 	gcloud run deploy $(SERVICE) $(RUN_FLAGS) --image $(PREVIEW_IMAGE):$(TAG) \
-	  --no-traffic --tag $(PREVIEW) --service-account $(PREVIEW_ACCOUNT) --update-env-vars $(PREVIEW_CAPS),$(PREVIEW_REPLICA)
+	  --no-traffic --tag $(PREVIEW) --service-account $(PREVIEW_ACCOUNT) --update-env-vars $(PREVIEW_CAPS),$(PREVIEW_REPLICA),TENDER_RESTORE_FROM=$$($(TAGGED_REVISION))
 
 # Where a preview is live
 preview-url:

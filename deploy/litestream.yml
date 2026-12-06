@@ -5,7 +5,8 @@
 dbs:
   - path: ${TENDER_DB}
     replica:
-      url: ${TENDER_REPLICA}
+      # This revision's own place: deploy/start sets it
+      url: ${TENDER_REPLICA_URL}
       # At most this much is lost if the instance dies without warning.
       # Longer means fewer uploads, each a paid Cloud Storage operation.
       sync-interval: 10s
