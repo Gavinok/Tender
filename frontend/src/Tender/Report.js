@@ -48,7 +48,12 @@ export const sendReport = (body) => () => {
  * @returns {string}
  */
 const messageOf = (reason) => {
-  const text = reason instanceof Error ? reason.message : String(reason);
+  let text = "";
+  try {
+    text = reason instanceof Error ? reason.message : String(reason);
+  } catch {
+    // String() throws for objects without a usable toString, e.g. Object.create(null)
+  }
   return text.slice(0, MAX_MESSAGE) || "Unknown error";
 };
 
