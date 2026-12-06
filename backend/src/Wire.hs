@@ -12,6 +12,7 @@ module Wire (
     PresenceRequest (..),
     DecisionRequest (..),
     UndoRequest (..),
+    ClientError (..),
 
     -- * Responses
     RestaurantsResponse (..),
@@ -108,6 +109,35 @@ data UndoRequest = UndoRequest U.UserId RestaurantId
 
 instance FromJSON UndoRequest where
     parseJSON = withObject "UndoRequest" $ \o -> UndoRequest <$> o .: "user" <*> o .: "restaurant"
+
+{- | POST /api/client-error: what the app showed or caught. Only the message
+is required. Fields are as sent; the handler limits their length.
+-}
+data ClientError = ClientError
+    { ceKind :: Maybe Text
+    -- ^ "shown" (an error the app displayed) or "uncaught" (a JavaScript error)
+    , ceMessage :: Text
+    , ceScreen :: Maybe Text
+    , ceRequest :: Maybe Text
+    -- ^ The route that failed, with ids left out
+    , ceStatus :: Maybe Int
+    , ceCommit :: Maybe Text
+    -- ^ The frontend's build
+    , ceUser :: Maybe Text
+    -- ^ A short hash of the user id, never the id
+    }
+    deriving stock (Eq, Show)
+
+instance FromJSON ClientError where
+    parseJSON = withObject "ClientError" $ \o ->
+        ClientError
+            <$> o .:? "kind"
+            <*> o .: "message"
+            <*> o .:? "screen"
+            <*> o .:? "request"
+            <*> o .:? "status"
+            <*> o .:? "commit"
+            <*> o .:? "user"
 
 -- | POST /api/restaurants
 data RestaurantsResponse = RestaurantsResponse

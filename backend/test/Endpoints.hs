@@ -8,8 +8,8 @@ import Data.ByteString.Lazy.Char8 qualified as L8
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Network.HTTP.Types (methodGet, methodPost, status413)
-import Network.Wai (Application, RequestBodyLength (..), defaultRequest, requestBodyLength, requestMethod)
+import Network.HTTP.Types (methodGet, methodPost, status204, status400, status413, status422, status429)
+import Network.Wai (Application, RequestBodyLength (..), defaultRequest, requestBodyLength, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), runSession, setPath, srequest)
 import System.Directory (createDirectory, getTemporaryDirectory)
 import System.FilePath ((</>))
@@ -19,11 +19,12 @@ import Test.Hspec.Wai
 import Test.Hspec.Wai.Matcher (MatchBody (..), bodyEquals)
 
 import App (Env (..), application, newLimitsWith, noLocationYet, sessionFull, siteLimitReached, visitorLimitReached)
-import Data.IORef (newIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Db (initDb, openPool)
 import Fetch (FetchError)
 import Fixtures
+import Log (Logger, Severity (..))
 import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
 import Provider (Provider (..), Searched (..), onePage)
@@ -91,13 +92,17 @@ appLooking :: Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchErr
 appLooking = appFrom fake
 
 appFrom :: Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
-appFrom source searchCap photoCap static lookup' = do
+appFrom = appLogging (\_ _ -> pure ())
+
+-- | The app logging to the given logger
+appLogging :: Logger -> Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
+appLogging logger source searchCap photoCap static lookup' = do
     db <- freshDb
     limits <- newLimitsWith searchCap photoCap
     pool <- openPool db
     presence <- newPresence
     more <- newIORef Map.empty
-    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup' more)
+    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits logger presence lookup' more "local")
 
 app :: IO Application
 app = appWith 1000 1000 Nothing
@@ -412,6 +417,53 @@ spec = do
                 search u `shouldRespondWith` 200
                 search u `failsWith` (429, siteLimitReached)
 
+    describe "POST /api/client-error" $ do
+        let report msg = encode (object ["message" .= (msg :: Text), "screen" .= ("swiping" :: Text), "request" .= ("/api/decision" :: Text), "status" .= (404 :: Int), "commit" .= ("abc123" :: Text), "kind" .= ("shown" :: Text)])
+            -- Posts reports to a fresh app and gives each status with what was logged
+            posting bodies = do
+                logged <- newIORef []
+                application' <- appLogging (\s l -> modifyIORef' logged ((s, l) :)) fake 1000 1000 Nothing (Just lookUp)
+                let send b =
+                        let req = (setPath defaultRequest "/api/client-error"){requestMethod = methodPost, requestHeaders = [("Content-Type", "application/json")], requestBodyLength = KnownLength (fromIntegral (L8.length b))}
+                         in (\r -> (simpleStatus r, simpleBody r)) <$> srequest (SRequest req b)
+                statuses <- runSession (traverse send bodies) application'
+                (,) statuses . reverse <$> readIORef logged
+        it "logs a report with the revision and the app's commit, and answers with nothing" $ do
+            (answers, logged) <- posting [report "Something went wrong"]
+            answers `shouldBe` [(status204, "")]
+            case logged of
+                [(Warning, l)] -> do
+                    l `shouldContain` "revision=local"
+                    l `shouldContain` "frontend=abc123"
+                    l `shouldContain` "request=/api/decision"
+                    l `shouldContain` "Something went wrong"
+                other -> expectationFailure (show other)
+        it "logs an uncaught JavaScript error as an error" $ do
+            (_, logged) <- posting [encode (object ["message" .= ("boom" :: Text), "kind" .= ("uncaught" :: Text)])]
+            map fst logged `shouldBe` [Error]
+        it "keeps client text from making a second line or field" $ do
+            (_, logged) <- posting [report "a\nWARNING: fake\r\nstatus=200\tx"]
+            case logged of
+                [(_, l)] -> do
+                    filter (`elem` ("\n\r\t" :: String)) l `shouldBe` ""
+                _ -> expectationFailure (show logged)
+        it "keeps only the start of a long message" $ do
+            (answers, logged) <- posting [report (T.replicate 5000 "x")]
+            map fst answers `shouldBe` [status204]
+            case logged of
+                [(_, l)] -> length l `shouldSatisfy` (< 900)
+                _ -> expectationFailure (show logged)
+        it "refuses a report without a message" $ do
+            (answers, logged) <- posting [encode (object ["screen" .= ("lobby" :: Text)]), report "  \n ", report ""]
+            map fst answers `shouldBe` [status422, status400, status400]
+            logged `shouldBe` []
+        it "refuses a report over the request size limit" $ do
+            (answers, _) <- posting [report (T.replicate 20000 "x")]
+            map fst answers `shouldBe` [status413]
+        it "refuses a visitor's 21st report in an hour without using up their swipes" $ do
+            (answers, logged) <- posting (replicate 21 (report "x"))
+            map fst answers `shouldBe` replicate 20 status204 <> [status429]
+            length logged `shouldBe` 20
     -- hspec-wai always says a body is 0 bytes long, so these set the length themselves
     describe "request bodies" $
         forM_ [("of a known length", KnownLength 20000), ("sent in chunks", ChunkedBody)] $ \(how, len) ->

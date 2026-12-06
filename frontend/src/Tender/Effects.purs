@@ -14,6 +14,7 @@ module Tender.Effects
   , firstHeartbeat
   , vibeNewsFor
   , undoFor
+  , reportShown
   ) where
 
 import Prelude
@@ -21,15 +22,15 @@ import Prelude
 import Data.Either (Either)
 import Data.Generic.Rep (class Generic)
 import Data.Int (toNumber)
-import Data.Maybe (Maybe)
+import Data.Maybe (Maybe(..))
 import Data.Show.Generic (genericShow)
 import Data.Tuple (Tuple)
 import Effect.Aff (Milliseconds(..))
 import Tender.Api (WantedRequest)
 import Tender.Browser (LocationProblem)
 import Tender.Message (Message)
-import Tender.Model (Decision, Model, Swipe)
-import Tender.Types (Loc, Place, SessionId, UserId)
+import Tender.Model (Decision, Model, Swipe, screenName)
+import Tender.Types (Loc, Place, Report, SessionId, UserId)
 
 -- | The next model, and what to do next
 type Updated = Tuple Model (Array Effect)
@@ -98,6 +99,9 @@ data Effect
   -- | Heartbeat after this many seconds while the page is hidden
   | SendHeartbeat UserId Int
   | Vibrate
+  -- | Tell the server about an error the app showed. Answers nothing, and
+  -- | a failure to tell it is ignored.
+  | ReportError Report
 
 derive instance Eq Effect
 derive instance Generic Effect _
@@ -139,3 +143,8 @@ undoFor = Milliseconds 8000.0
 -- | Soon after the first search, so the server knows what the user was shown
 firstHeartbeat :: Milliseconds
 firstHeartbeat = Milliseconds 2000.0
+
+-- | Report an error shown on the model's screen, for a request known by its
+-- | route (like "/api/decision") that gave no status
+reportShown :: Model -> String -> String -> Effect
+reportShown model request message = ReportError { message, screen: screenName model, request: Just request, status: Nothing }

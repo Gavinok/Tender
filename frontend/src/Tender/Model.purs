@@ -35,6 +35,7 @@ module Tender.Model
   , newLobby
   , newSwiper
   , newPicker
+  , screenName
   , canUndo
   , undoable
   , remember
@@ -370,6 +371,18 @@ derive instance Eq Model
 derive instance Generic Model _
 instance Show Model where
   show = genericShow
+
+-- | Which screen the model is on, as error reports name it
+screenName :: Model -> String
+screenName = case _ of
+  Loading -> "loading"
+  InLobby _ -> "lobby"
+  ServerError _ -> "server-error"
+  NeedLocation _ -> "need-location"
+  Active _ Fetching -> "fetching"
+  Active _ (Swiping _) -> "swiping"
+  Active _ (Matched _) -> "matched"
+  Active _ NoneLeft -> "none-left"
 
 -- | Whether the newest swipe can be taken back now: nothing is on its way to
 -- | the server or waiting to be sent, it didn't make a match, and a card or

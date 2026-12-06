@@ -13,8 +13,9 @@ module App (
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (async, link)
 import Control.Exception (SomeException, try)
-import Control.Monad (forever, unless)
+import Control.Monad (forever, unless, when)
 import Control.Monad.IO.Class (liftIO)
+import Data.Char (isControl)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text qualified as T
@@ -50,7 +51,7 @@ import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
 import Data.Text.Lazy qualified as TL
-import Network.HTTP.Types (Status, status200, status400, status404, status409, status413, status429, status502, status503)
+import Network.HTTP.Types (Status, status200, status204, status400, status404, status409, status413, status429, status502, status503)
 import Network.Mime (MimeMap, defaultMimeMap, defaultMimeType, mimeByExt)
 import Network.Wai (Application, rawPathInfo, remoteHost)
 import Network.Wai.Middleware.AddHeaders (addHeaders)
@@ -97,6 +98,8 @@ data Env = Env
     -- ^ Looks up where the group says they're eating; needs a Google key
     , envMore :: IORef (Map.Map U.UserId Carry)
     -- ^ Where each person's search carries on from when they ask for more
+    , envRevision :: Text
+    -- ^ The Cloud Run revision serving this (K_REVISION), "local" otherwise; logged with client errors
     }
 
 {- | Where a person's last search left off, and the vibe's revision and the
@@ -115,6 +118,8 @@ data Limits = Limits
     , photosPerVisitor :: Counter
     , writesPerVisitor :: Counter
     -- ^ Joins, vibe changes and likes, which all add to the database
+    , reportsPerVisitor :: Counter
+    -- ^ Error reports, apart from writes so a broken page can't use up someone's swipes
     , recentPlaces :: Recent
     -- ^ Places our searches returned lately; photos are only served for these
     , heartbeatsPerUser :: Counter
@@ -145,6 +150,7 @@ newLimitsWith searches photos = do
         <*> newCounter (Limit hour 30)
         <*> newCounter (Limit hour 400)
         <*> newCounter (Limit hour 600)
+        <*> newCounter (Limit hour 20)
         -- Long enough for a session, and place ids may be kept
         <*> newRecent (6 * hour)
         -- One every 10 seconds is expected; this allows bursts
@@ -237,6 +243,8 @@ server = do
         tenderPort <- getEnv "TENDER_PORT"
         numberSetting (maybe "PORT" (const "TENDER_PORT") tenderPort) 5001
     static <- getEnv "TENDER_STATIC"
+    -- Cloud Run names the revision it's running
+    revision <- maybe "local" T.pack <$> getEnv "K_REVISION"
     initDb dbPath
     pool <- openPool dbPath
     presence <- newPresence
@@ -246,7 +254,7 @@ server = do
     scotty port $ do
         -- Cloud Run logs every request itself, so only log them here locally
         unless (format == Just "json") $ middleware logStdout
-        app (Env pool providers placesKey static limits logAt presence (findPlaces <$> placesKey) more)
+        app (Env pool providers placesKey static limits logAt presence (findPlaces <$> placesKey) more revision)
 
 {- | Delete sessions older than a day, every hour, so the database (in
 memory on Cloud Run) doesn't grow for as long as the server runs. Should
@@ -322,6 +330,19 @@ securityHeaders =
     , ("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
     , ("Strict-Transport-Security", "max-age=31536000")
     ]
+
+-- | Longest each client-supplied field of an error report is kept, in characters
+maxReportMessage, maxReportShort, maxReportCommit, maxReportBrowser :: Int
+maxReportMessage = 500
+maxReportShort = 100
+maxReportCommit = 64
+maxReportBrowser = 300
+
+{- | A client-supplied field for one log line: cut to the length, with
+control characters (newlines included) turned into spaces
+-}
+clean :: Int -> Text -> Text
+clean n = T.strip . T.map (\c -> if isControl c then ' ' else c) . T.take n
 
 -- | Largest request body accepted, in bytes
 maxBody :: Word64
@@ -585,6 +606,35 @@ app env = do
                     db $ \c -> undoDecision c u r
                 state <- liftIO (sessionState env u)
                 json (UndoResponse (outcome /= AlreadyMatched) state)
+
+    {- What the app showed or caught, for the server's log. Kept apart from
+    the other writes so a page stuck reporting can't use up someone's swipes.
+    The frontend ignores the answer, which never repeats the report.
+    -}
+    post "/api/client-error" $ do
+        visitor <- visitorOf
+        ok <- liftIO $ trySpend (reportsPerVisitor (envLimits env)) visitor 1
+        unless ok $ errorResponse status429 visitorLimitReached >> finish
+        report <- jsonData
+        agent <- header "User-Agent"
+        let message = clean maxReportMessage (ceMessage report)
+        when (T.null message) $ errorResponse status400 "Nothing to report" >> finish
+        let field n = maybe "-" (\t -> let c = clean n t in if T.null c then "-" else c)
+            uncaught = ceKind report == Just "uncaught"
+            line =
+                T.unpack . T.unwords $
+                    [ "Client error (" <> (if uncaught then "uncaught" else "shown") <> "):"
+                    , "revision=" <> envRevision env
+                    , "frontend=" <> field maxReportCommit (ceCommit report)
+                    , "screen=" <> field maxReportShort (ceScreen report)
+                    , "request=" <> field maxReportShort (ceRequest report)
+                    , "status=" <> maybe "-" (T.pack . show) (ceStatus report)
+                    , "user=" <> field 16 (ceUser report)
+                    , "browser=" <> field maxReportBrowser (TL.toStrict <$> agent)
+                    , "message=" <> T.pack (show (T.unpack message))
+                    ]
+        liftIO $ envLog env (if uncaught then Error else Warning) line
+        status status204
 
     -- Anything else: the frontend's files, and its page for every other path
     -- (such as /<session>) so links work. Only when a frontend is configured.

@@ -14,6 +14,8 @@ module Tender.Api
   , setWanted
   , findPlaces
   , joinSession
+  , reportError
+  , routeOf
   -- * The JSON sent and received, shared with the contract tests
   , RestaurantsRequest
   , DecisionRequest
@@ -23,6 +25,7 @@ module Tender.Api
   , PlaceRequest
   , CeilingRequest
   , WantedRequest
+  , ClientErrorRequest
   , RestaurantsResponse
   , DecisionResponse
   , UndoResponse
@@ -37,19 +40,23 @@ import Data.Foldable (foldMap)
 
 import Data.Bifunctor (lmap)
 import Data.Either (Either(..))
-import Data.Maybe (Maybe(..))
+import Data.Array (drop, head, null)
+import Data.Maybe (Maybe(..), fromMaybe)
+import Data.Monoid (guard)
+import Data.String (Pattern(..), split, take)
 import Effect.Aff (Aff, Error, attempt, message)
 import Effect.Class (liftEffect)
 import Fetch (Method(..), Response, fetch)
 import Tender.Browser (backendUrl, encodeQuery)
-import Tender.Types (ErrorMessage, Found, Loc, Person, Place, Restaurant, RestaurantId, Revision, SessionId(..), UserId(..))
+import Tender.Report (commit, sendReport)
+import Tender.Types (Failure, Report, Found, Loc, Person, Place, Restaurant, RestaurantId, Revision, SessionId(..), UserId(..))
 import Tender.Vibe (Chip, Vibe)
 import Yoga.JSON (class ReadForeign, class WriteForeign)
 import Yoga.JSON as JSON
 
 data ApiError
-  = NotFound ErrorMessage
-  | Failed ErrorMessage
+  = NotFound Failure
+  | Failed Failure
 
 -- | Bodies the frontend sends. The backend's tests read these, as the
 -- | contract tests pin them, with its own decoders.
@@ -104,18 +111,38 @@ type WantedResponse = { vibe :: Array Chip, craving :: Maybe String, ceiling :: 
 
 type ErrorResponse = { error :: String }
 
+-- | The report of an error the app showed, as sent to /api/client-error.
+-- | The backend cuts each field to a length it allows.
+type ClientErrorRequest =
+  { kind :: String
+  , message :: String
+  , screen :: String
+  , request :: Maybe String
+  , status :: Maybe Int
+  , commit :: String
+  }
+
+-- | The route a path is for, without the ids in it, e.g. "vibe/abc?x=1"
+-- | is "/api/vibe/:session". Only the session is ever in a path.
+routeOf :: String -> String
+routeOf path = "/api/" <> fromMaybe "" (head segments) <> guard (not (null (drop 1 segments))) "/:session"
+  where
+  segments = split (Pattern "/") (fromMaybe path (head (split (Pattern "?") path)))
+
 -- | Decode a 200 response, or use the message from an error response
 decode
   :: ∀ a
    . ReadForeign a
-  => Either Error Response
+  => String
+  -> Either Error Response
   -> Aff (Either ApiError a)
-decode (Left e) = pure $ Left $ Failed $ "Could not reach the server: " <> message e
-decode (Right { status, text }) = text <#> \body -> case status of
-  200 -> lmap (Failed <<< ("Unexpected response: " <> _) <<< show) (JSON.readJSON body)
-  404 -> Left $ NotFound $ errorMessage body
-  _ -> Left $ Failed $ errorMessage body
+decode path (Left e) = pure $ Left $ Failed { message: "Could not reach the server: " <> message e, request: routeOf path, status: Nothing }
+decode path (Right { status, text }) = text <#> \body -> case status of
+  200 -> lmap (failure Nothing <<< ("Unexpected response: " <> _) <<< show) (JSON.readJSON body)
+  404 -> Left $ NotFound $ { message: errorMessage body, request: routeOf path, status: Just status }
+  _ -> Left $ failure (Just status) (errorMessage body)
   where
+  failure code message = Failed { message, request: routeOf path, status: code }
   errorMessage body = case JSON.readJSON body of
     Right ({ error } :: ErrorResponse) -> error
     Left _ -> "The server responded with " <> show status
@@ -123,12 +150,12 @@ decode (Right { status, text }) = text <#> \body -> case status of
 get :: ∀ a. ReadForeign a => String -> Aff (Either ApiError a)
 get path = do
   url <- liftEffect $ backendUrl path
-  decode =<< attempt (fetch url { method: GET })
+  decode path =<< attempt (fetch url { method: GET })
 
 post :: ∀ body a. WriteForeign body => ReadForeign a => String -> body -> Aff (Either ApiError a)
 post path body = do
   url <- liftEffect $ backendUrl path
-  decode =<< attempt
+  decode path =<< attempt
     ( fetch url
         { method: POST
         , headers: { "Content-Type": "application/json" }
@@ -206,3 +233,11 @@ getRestaurants user loc widenFrom = post "restaurants" ({ user, loc, widenFrom, 
 -- | radius has changed since.
 moreRestaurants :: UserId -> Maybe Loc -> Aff (Either ApiError RestaurantsResponse)
 moreRestaurants user loc = post "restaurants" ({ user, loc, widenFrom: Nothing, more: true } :: RestaurantsRequest)
+
+-- | Tell the server about an error the app showed. Whatever happens to the
+-- | report is ignored: failing to report must never show or cause an error.
+-- | The same report twice in a row is only sent once.
+reportError :: Report -> Aff Unit
+reportError r = liftEffect $ sendReport $ JSON.writeJSON
+  ( { kind: "shown", message: take 500 r.message, screen: r.screen, request: r.request, status: r.status, commit } :: ClientErrorRequest
+  )

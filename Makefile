@@ -88,7 +88,8 @@ image:
 	@test -n "$(PROJECT)" || (echo "No Google Cloud project: run gcloud config set project <id>" && exit 1)
 	docker buildx build $(BUILD_FLAGS) --push -t $(IMAGE_NAME):$(TAG) \
 	  --build-arg GHC_VERSION=$$(scripts/tool-version ghc) \
-	  --build-arg NODE_VERSION=$$(scripts/tool-version node) .
+	  --build-arg NODE_VERSION=$$(scripts/tool-version node) \
+	  --build-arg TENDER_COMMIT=$(TAG) .
 
 # Production: a revision named after the commit (CI adds its run, so a rerun
 # gets a new name), given all the traffic

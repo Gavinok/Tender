@@ -17,7 +17,7 @@ import Data.Show.Generic (genericShow)
 import Tender.Api (DecisionResponse, PresenceResponse, RestaurantsResponse, UndoResponse, WantedResponse)
 import Tender.Browser (LocationProblem)
 import Tender.Model (Decision, Swipe)
-import Tender.Types (ErrorMessage, Found, Loc, RestaurantId, Revision, SessionId, Url, UserId)
+import Tender.Types (ErrorMessage, Failure, Found, Loc, RestaurantId, Revision, SessionId, Url, UserId)
 import Tender.Vibe (Vibe)
 
 -- | Everything `update` reacts to. The messages for one area are their own
@@ -35,7 +35,7 @@ data Message
   | LocationFailed SessionId UserId LocationProblem ErrorMessage
   -- | Ask for the user's location again, staying in the session
   | RetryLocation
-  | FailedToLoad ErrorMessage
+  | FailedToLoad Failure
   -- | Start again from the session in the url
   | Retry
   -- | Leave this session for a new one

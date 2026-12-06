@@ -31,9 +31,9 @@ import Flame (Update)
 import Tender.App.Lobby (inLobby)
 import Tender.App.Session (inSession)
 import Tender.Browser (LocationProblem(..))
-import Tender.Effects (Effect(..), Updated, copiedFor, firstHeartbeat)
+import Tender.Effects (Effect(..), Updated, copiedFor, firstHeartbeat, reportShown)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
-import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), looking, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, shownResults, toPlace, withPicker)
+import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), looking, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, screenName, shownResults, toPlace, withPicker)
 import Tender.Run (run)
 
 -- | What went wrong finding the user's location, and what they can do
@@ -87,7 +87,9 @@ update model message = map (map run) (step model message)
 -- | check exactly what each message does.
 step :: Model -> Message -> Updated
 step model = case model, _ of
-  _, FailedToLoad e -> ServerError e /\ []
+  _, FailedToLoad f ->
+    ServerError f.message
+      /\ [ ReportError { message: f.message, screen: screenName model, request: Just f.request, status: f.status } ]
   _, KeyPressed key -> maybe (model /\ []) (step model) $ keyMessage model key
   _, Retry -> model /\ [ Reload ]
   _, NewSession -> model /\ [ ConfirmNewSession ]
@@ -123,7 +125,8 @@ picking model = case _ of
         /\ [ LookUpPlaces (trim p.query) ]
     _ -> model /\ []
   PlacesFound found ->
-    withPicker model (map _ { lookup = either LookupFailed Results found }) /\ []
+    withPicker model (map _ { lookup = either LookupFailed Results found })
+      /\ either (pure <<< reportShown model "/api/places") (const []) found
   ChoosePlace f -> case model of
     InLobby lobby | not lobby.vibe.locked ->
       InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Just (toPlace f) } }
