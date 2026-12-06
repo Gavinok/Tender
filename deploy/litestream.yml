@@ -1,0 +1,16 @@
+# Replicates the sessions database to Cloud Storage (#263), so sessions
+# outlast a deploy or the instance scaling to zero. deploy/start only runs
+# Litestream when the revision sets TENDER_REPLICA, so production and each
+# preview can keep their own copy, or none.
+dbs:
+  - path: ${TENDER_DB}
+    replica:
+      url: ${TENDER_REPLICA}
+      # At most this much is lost if the instance dies without warning.
+      # Longer means fewer uploads, each a paid Cloud Storage operation.
+      sync-interval: 10s
+
+# Sessions last a day (Db.pruneInactiveFor), so older copies aren't needed
+snapshot:
+  interval: 24h
+  retention: 24h

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts the server. With TENDER_REPLICA set, first restores the database
+# from its copy in Cloud Storage, then runs the server under Litestream,
+# which keeps the copy up to date and syncs once more on shutdown.
+#
+# A failed restore starts the server with an empty database rather than not
+# at all: losing sessions is better than being down.
+set -eu
+
+if [ -z "${TENDER_REPLICA:-}" ]; then
+  exec /app/tender-server
+fi
+
+if ! litestream restore -config /app/litestream.yml -if-db-not-exists -if-replica-exists "$TENDER_DB"; then
+  echo '{"severity":"WARNING","message":"Restoring the database failed, so this instance starts with an empty one"}'
+  rm -f "$TENDER_DB" "$TENDER_DB-wal" "$TENDER_DB-shm"
+fi
+
+exec litestream replicate -config /app/litestream.yml -exec /app/tender-server
