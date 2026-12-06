@@ -77,7 +77,7 @@ data PickerMessage
   | ClosePicker
   | PlaceQuery String
   | FindPlaces
-  | PlacesFound (Either ErrorMessage (Array Found))
+  | PlacesFound (Either Failure (Array Found))
   | ChoosePlace Found
   -- | Back to everyone's own locations
   | ClearPlace

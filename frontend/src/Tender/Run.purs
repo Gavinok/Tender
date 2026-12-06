@@ -80,7 +80,7 @@ run = case _ of
     Left (Failed _) -> Session MoreFailed
     Left gone -> failed gone
   SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
-  LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query
+  LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap failure <$> findPlaces query
   Locate session user -> Just <<< Started session user <$> geolocation
   StartAt session user place -> setPlace session (Just place) $> Just (Started session user (Right (locOf place)))
   SendSwipe user decision -> do

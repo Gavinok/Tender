@@ -7,7 +7,7 @@ import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
 import Data.Tuple (Tuple(..), fst, snd)
-import Tender.Api (ApiError(..))
+import Tender.Api (ApiError(..), routeOf)
 import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), copiedFor, reportShown, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor, undoFor, vibeNewsFor)
@@ -325,6 +325,19 @@ spec = do
       step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Looking Nothing }) }) (Picker (PlacesFound (Right [ kelowna ])))
         `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [ kelowna ] }) }) []
 
+    it "reports a place lookup that failed on the network or the server, but not one refused over what was typed" do
+      let
+        picking = InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Looking Nothing }) }
+        failedWith status = snd (step picking (Picker (PlacesFound (Left { message: "Nope", request: "/api/places", status }))))
+        reported status = [ ReportError { message: "Nope", screen: "lobby", request: Just "/api/places", status } ]
+      failedWith Nothing `shouldEqual` reported Nothing
+      failedWith (Just 502) `shouldEqual` reported (Just 502)
+      failedWith (Just 400) `shouldEqual` []
+      failedWith (Just 429) `shouldEqual` []
+      -- It still says so on screen
+      fst (step picking (Picker (PlacesFound (Left { message: "Nope", request: "/api/places", status: Just 400 }))))
+        `shouldEqual` InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = LookupFailed "Nope" }) }
+
     it "shares the chosen place with the session, and can go back to locations" do
       step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) (Picker (ChoosePlace kelowna))
         `shouldEqual` Tuple (InLobby lobbyAt { vibe { place = Just kelownaPlace } }) [ StorePlace (SessionId "s") (Just kelownaPlace) ]
@@ -551,6 +564,14 @@ spec = do
       -- With the screen the person was on
       snd (step (Active swiper (Swiping (restaurant "a"))) (FailedToLoad (failure "Unknown user")))
         `shouldEqual` [ ReportError { message: "Unknown user", screen: "swiping", request: Just "/api/undo", status: Just 404 } ]
+
+    it "names a request by its route, never with the ids in it" do
+      routeOf "addtosession/abc?user=xyz" `shouldEqual` "/api/addtosession/:session"
+      routeOf "places?q=thai" `shouldEqual` "/api/places"
+      routeOf "decision" `shouldEqual` "/api/decision"
+      routeOf "vibe/abc" `shouldEqual` "/api/vibe/:session"
+      routeOf "newsession" `shouldEqual` "/api/newsession"
+      contains (Pattern "xyz") (routeOf "addtosession/abc?user=xyz") `shouldEqual` false
 
     it "reports a failed search, but not a successful one" do
       snd (step (Active swiper (Swiping (restaurant "a"))) (Session ReloadFailed))
