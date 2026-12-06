@@ -212,11 +212,28 @@ export const confirmLeave = () => confirm("Leave this session and start a new on
 /** @returns {boolean} */
 export const tabHidden = () => document.visibilityState === "hidden";
 
+const FIRST_SURROGATE = 0xD8_00;
+const LAST_SURROGATE = 0xDF_FF;
+
 /**
+ * Lone surrogates (half of a pair, without the other half) as U+FFFD, the
+ * way the browser's own urls write them
  * @param {string} text
  * @returns {string}
  */
-export const encodeQuery = (text) => encodeURIComponent(text);
+const wellFormed = (text) =>
+  Array.from(text, (character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code >= FIRST_SURROGATE && code <= LAST_SURROGATE ? "\u{FFFD}" : character;
+  }).join("");
+
+/**
+ * encodeURIComponent throws on a lone surrogate, and PureScript can't catch
+ * that here, since this isn't an Effect
+ * @param {string} text
+ * @returns {string}
+ */
+export const encodeQuery = (text) => encodeURIComponent(wellFormed(text));
 
 /**
  * The key pressed, or "" for any other event
