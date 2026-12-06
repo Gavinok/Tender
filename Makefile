@@ -76,12 +76,18 @@ PREVIEW_IMAGE = $(REGION)-docker.pkg.dev/$(PROJECT)/tender/preview
 PRODUCTION_CAPS = TENDER_MAX_SEARCHES_PER_DAY=300,TENDER_MAX_PHOTOS_PER_DAY=3000
 PREVIEW_CAPS = TENDER_MAX_SEARCHES_PER_DAY=30,TENDER_MAX_PHOTOS_PER_DAY=300
 # Where each revision keeps its database in Cloud Storage (deploy/start).
-# Set on every deploy, as a revision otherwise keeps the last one's: a
-# preview must never write to production's. Production stays unreplicated
-# until the trial on previews is done (#263).
-SESSIONS_BUCKET = gs://$(PROJECT)-sessions
+# Set on every deploy, as a revision otherwise keeps the last one's.
+# Previews run unmerged code, so they have their own bucket, which
+# production's identity can't reach and theirs can't leave. Production
+# stays unreplicated until the trial on previews is done (#263).
+PREVIEWS_BUCKET = gs://$(PROJECT)-sessions-previews
 PRODUCTION_REPLICA = TENDER_REPLICA=
-PREVIEW_REPLICA = TENDER_REPLICA=$(SESSIONS_BUCKET)/previews/$(PREVIEW)
+PREVIEW_REPLICA = TENDER_REPLICA=$(PREVIEWS_BUCKET)/$(PREVIEW)
+# Who each revision runs as. Each may only read the Places key and use its
+# own bucket, rather than the default compute account's Editor on the
+# whole project.
+PRODUCTION_ACCOUNT = tender-run@$(PROJECT).iam.gserviceaccount.com
+PREVIEW_ACCOUNT = tender-preview@$(PROJECT).iam.gserviceaccount.com
 
 # One instance at most: sessions live in that instance's in-memory database,
 # so everyone in a session has to reach the same one. Scales to zero when idle.
@@ -102,7 +108,7 @@ image:
 REVISION ?= $(TAG)
 deploy: image
 	gcloud run deploy $(SERVICE) $(RUN_FLAGS) --image $(IMAGE):$(TAG) \
-	  --revision-suffix $(REVISION) --update-env-vars $(PRODUCTION_CAPS),$(PRODUCTION_REPLICA)
+	  --revision-suffix $(REVISION) --service-account $(PRODUCTION_ACCOUNT) --update-env-vars $(PRODUCTION_CAPS),$(PRODUCTION_REPLICA)
 	@# Named, not "latest", since a preview may have been deployed since
 	gcloud run services update-traffic $(SERVICE) --project $(PROJECT) --region $(REGION) --to-revisions $(SERVICE)-$(REVISION)=100
 
@@ -112,16 +118,18 @@ deploy-preview:
 	@test -n "$(PREVIEW)" || (echo "Set PREVIEW to the preview's tag" && exit 1)
 	$(MAKE) image IMAGE_NAME=$(PREVIEW_IMAGE)
 	gcloud run deploy $(SERVICE) $(RUN_FLAGS) --image $(PREVIEW_IMAGE):$(TAG) \
-	  --no-traffic --tag $(PREVIEW) --update-env-vars $(PREVIEW_CAPS),$(PREVIEW_REPLICA)
+	  --no-traffic --tag $(PREVIEW) --service-account $(PREVIEW_ACCOUNT) --update-env-vars $(PREVIEW_CAPS),$(PREVIEW_REPLICA)
 
 # Where a preview is live
 preview-url:
 	@gcloud run services describe $(SERVICE) --project $(PROJECT) --region $(REGION) \
 	  --format json | jq -r --arg tag "$(PREVIEW)" '.status.traffic[] | select(.tag == $$tag) | .url'
 
-# Take a preview's URL away, e.g. when its branch is deleted
+# Take a preview's URL away, e.g. when its branch is deleted, and its copy
+# of the database with it
 remove-preview:
 	gcloud run services update-traffic $(SERVICE) --project $(PROJECT) --region $(REGION) --remove-tags $(PREVIEW)
+	gcloud storage rm --recursive --quiet $(PREVIEWS_BUCKET)/$(PREVIEW) || echo "No copy of $(PREVIEW)'s database"
 
 # Once per project: lets GitHub Actions deploy, signing in as github-deployer
 # through Workload Identity Federation (no stored key). Only workflows in this
