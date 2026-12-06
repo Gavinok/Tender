@@ -1,0 +1,6 @@
+{
+    "screen": "lobby",
+    "message": "Couldn't search again",
+    "kind": "shown",
+    "commit": "dev"
+}

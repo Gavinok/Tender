@@ -1,0 +1,8 @@
+{
+    "status": 404,
+    "screen": "swiping",
+    "request": "/api/decision",
+    "message": "Unknown user",
+    "kind": "shown",
+    "commit": "abc1234"
+}

@@ -10,7 +10,7 @@ import Data.Array (cons, drop, elem, filter, head, length, notElem, null, snoc, 
 import Data.Maybe (Maybe(..), fromMaybe, isNothing, maybe)
 import Data.Monoid (guard)
 import Data.Tuple.Nested ((/\))
-import Tender.Effects (Effect(..), Updated, retryEvery, seconds, toastFor, toastSlide, undoFor, vibeNewsFor)
+import Tender.Effects (Effect(..), Updated, reportShown, retryEvery, seconds, toastFor, toastSlide, undoFor, vibeNewsFor)
 import Tender.Message (Message(..), SessionMessage(..))
 import Tender.Model (DraftStatus(..), Model(..), Screen(..), Searching(..), Sheet(..), Swiper, VibeNews(..), Wanted, changed, cravingField, editable, loadingDraft, newsRev, reloading, canUndo, draftOf, likedFirst, markMatched, newMatches, remember, toggle, withoutDetails)
 import Tender.Types (Restaurant, Revision)
@@ -117,7 +117,9 @@ inSession swiper screen = case _ of
             _ -> map (_ <> heard) (advance next)
   -- The cards stay as they are; the revision wasn't taken, so the next
   -- heartbeat searches again
-  ReloadFailed -> Active swiper { searching = afterReloading } screen /\ []
+  ReloadFailed ->
+    Active swiper { searching = afterReloading } screen
+      /\ [ reportShown here "/api/restaurants" "Couldn't search again with the new vibe" ]
   -- Behind what's left, leaving out any already in the cards. From before
   -- the vibe changed or the search widened, they don't fit now.
   GotMore found
@@ -138,7 +140,9 @@ inSession swiper screen = case _ of
             NoneLeft -> advance grown
             _ -> topUp (Active grown screen /\ [])
   -- Searching further is the next step instead
-  MoreFailed -> Active swiper { searching = afterGettingMore, reach { more = false } } screen /\ []
+  MoreFailed ->
+    Active swiper { searching = afterGettingMore, reach { more = false } } screen
+      /\ [ reportShown here "/api/restaurants" "Couldn't get more restaurants" ]
   -- Left alone if the vibe changed again since
   VibeNewsSeen rev
     | map newsRev swiper.vibeNews == Just rev -> Active swiper { vibeNews = Nothing } screen /\ []
@@ -178,6 +182,7 @@ inSession swiper screen = case _ of
     let
       queued = swiper { outbox { unsent = snoc swiper.outbox.unsent d, waiting = false } }
       retry = guard (null swiper.outbox.unsent) [ After retryEvery (Session RetryUnsent) ]
+      notSent = reportShown here "/api/decision" "A swipe couldn't be sent"
     in
       case screen of
         Swiping r | r.id == d.id ->
@@ -185,8 +190,8 @@ inSession swiper screen = case _ of
             next = queued { liked = if d.liked then cons r queued.liked else queued.liked, history = remember { restaurant: r, liked: d.liked, matched: false } queued.history }
             shown /\ effects = advance next
           in
-            shown /\ (effects <> retry)
-        _ -> Active queued screen /\ retry
+            shown /\ (effects <> retry <> [ notSent ])
+        _ -> Active queued screen /\ (retry <> [ notSent ])
   RetryUnsent -> case head swiper.outbox.unsent of
     Just d -> unchanged [ Resend swiper.user d ]
     Nothing -> unchanged []
@@ -293,7 +298,7 @@ inSession swiper screen = case _ of
     Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor (draftOf v) { returnTo = d.returnTo }) } screen /\ []
     _ -> unchanged []
   VibeLoadFailed why -> case swiper.sheet of
-    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor d { status = CouldNotOpen why }) } screen /\ []
+    Just (VibeEditor d) | d.status == Opening -> Active swiper { sheet = Just (VibeEditor d { status = CouldNotOpen why }) } screen /\ [ reportShown here "/api/vibe/:session" why ]
     _ -> unchanged []
   EditChip id -> editing \d -> d { chips = if elem id d.chips then filter (_ /= id) d.chips else snoc d.chips id, status = Editing }
   EditCraving typed -> editing _ { craving = typed, status = Editing }
@@ -317,10 +322,10 @@ inSession swiper screen = case _ of
   -- In the editor the draft stays, so it can be tried again; an undo that
   -- was refused says so over the cards
   VibeRefused why -> case swiper.sheet of
-    Just (VibeEditor d) | d.status == Saving -> Active swiper { sheet = Just (VibeEditor d { status = Refused why }) } screen /\ []
+    Just (VibeEditor d) | d.status == Saving -> Active swiper { sheet = Just (VibeEditor d { status = Refused why }) } screen /\ [ reportShown here "/api/wanted/:session" why ]
     _ ->
       Active swiper { vibeNews = Just (UndoRefused swiper.wanted.rev why) } screen
-        /\ [ After vibeNewsFor (Session (VibeNewsSeen swiper.wanted.rev)) ]
+        /\ [ After vibeNewsFor (Session (VibeNewsSeen swiper.wanted.rev)), reportShown here "/api/wanted/:session" why ]
   CancelEdit -> case swiper.sheet of
     Just (VibeEditor d) -> Active swiper { sheet = d.returnTo } screen /\ []
     _ -> unchanged []
@@ -340,6 +345,8 @@ inSession swiper screen = case _ of
     Just (InviteCode _) -> Active swiper { sheet = Just SessionSheet } screen /\ []
     _ -> unchanged []
   where
+  here = Active swiper screen
+
   unchanged effects = Active swiper screen /\ effects
 
   afterWidening = case swiper.searching of

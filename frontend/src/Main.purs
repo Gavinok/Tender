@@ -10,6 +10,7 @@ import Tender.App (init, update)
 import Tender.Browser (keyOf)
 import Tender.Dialog (watch)
 import Tender.Message (Message(..), SessionMessage(..))
+import Tender.Report (reportUncaught)
 import Tender.Swipe (listen, onSwipe)
 import Tender.View (view)
 import Web.DOM.ParentNode (QuerySelector(..))
@@ -17,6 +18,7 @@ import Web.DOM.ParentNode (QuerySelector(..))
 -- | Mount the application on the given selector
 main :: Effect Unit
 main = do
+  reportUncaught
   listen
   watch
   F.mount_ (QuerySelector "body")

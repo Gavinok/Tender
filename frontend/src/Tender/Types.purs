@@ -1,5 +1,7 @@
 module Tender.Types
   ( ErrorMessage
+  , Failure
+  , Report
   , Author
   , Review
   , Loc
@@ -53,6 +55,15 @@ derive newtype instance ReadForeign RestaurantId
 derive newtype instance WriteForeign RestaurantId
 
 type ErrorMessage = String
+
+-- | A failed request: what the server (or the network) said, the route
+-- | with its ids left out (like /api/vibe/:session), and the HTTP status
+-- | when there was a response
+type Failure = { message :: ErrorMessage, request :: String, status :: Maybe Int }
+
+-- | What the app tells the server when it shows an error: the text shown,
+-- | which screen it was on, and the request that failed, if one did
+type Report = { message :: String, screen :: String, request :: Maybe String, status :: Maybe Int }
 
 type Url = String
 

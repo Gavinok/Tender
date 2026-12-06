@@ -24,7 +24,7 @@ import Effect.Aff (Aff)
 import Effect.Class (liftEffect)
 import Effect.Exception (error)
 import Foreign (Foreign)
-import Tender.Api (CeilingRequest, DecisionRequest, DecisionResponse, ErrorResponse, PlaceRequest, PresenceRequest, PresenceResponse, RestaurantsRequest, RestaurantsResponse, UndoRequest, UndoResponse, VibeRequest, WantedRequest, WantedResponse)
+import Tender.Api (ClientErrorRequest, CeilingRequest, DecisionRequest, DecisionResponse, ErrorResponse, PlaceRequest, PresenceRequest, PresenceResponse, RestaurantsRequest, RestaurantsResponse, UndoRequest, UndoResponse, VibeRequest, WantedRequest, WantedResponse)
 import Tender.Types (Found, RestaurantId(..), Revision(..), SessionId, UserId(..))
 import Tender.Types (Status(..)) as Status
 import Tender.Vibe (Vibe)
@@ -89,6 +89,8 @@ spec = describe "contract with the backend" do
     pins "ceiling-request-any" ({ ceiling: Nothing } :: CeilingRequest)
     pins "place-request-clear" ({ place: Nothing } :: PlaceRequest)
     pins "wanted-request" ({ chips: [ "patio" ], craving: "ramen", ceiling: Just 30 } :: WantedRequest)
+    pins "client-error-request" ({ kind: "shown", message: "Unknown user", screen: "swiping", request: Just "/api/decision", status: Just 404, commit: "abc1234" } :: ClientErrorRequest)
+    pins "client-error-request-without-request" ({ kind: "shown", message: "Couldn't search again", screen: "lobby", request: Nothing, status: Nothing, commit: "dev" } :: ClientErrorRequest)
     pins "wanted-request-any" ({ chips: [], craving: "", ceiling: Nothing } :: WantedRequest)
   where
   someone = UserId "00000000-0000-0000-0000-000000000000"

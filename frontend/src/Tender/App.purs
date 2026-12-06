@@ -33,8 +33,9 @@ import Tender.App.Session (inSession)
 import Tender.Browser (LocationProblem(..))
 import Tender.Effects (Effect(..), Updated, copiedFor, firstHeartbeat)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
-import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), looking, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, shownResults, toPlace, withPicker)
+import Tender.Model (LobbySheet(..), Lookup(..), Model(..), Screen(..), Sheet(..), looking, newLobby, newPicker, newSwiper, pickerOf, sheetOpen, screenName, shownResults, toPlace, withPicker)
 import Tender.Run (run)
+import Tender.Types (Failure)
 
 -- | What went wrong finding the user's location, and what they can do
 locationText :: LocationProblem -> String
@@ -87,7 +88,9 @@ update model message = map (map run) (step model message)
 -- | check exactly what each message does.
 step :: Model -> Message -> Updated
 step model = case model, _ of
-  _, FailedToLoad e -> ServerError e /\ []
+  _, FailedToLoad f ->
+    ServerError f.message
+      /\ [ ReportError { message: f.message, screen: screenName model, request: Just f.request, status: f.status } ]
   _, KeyPressed key -> maybe (model /\ []) (step model) $ keyMessage model key
   _, Retry -> model /\ [ Reload ]
   _, NewSession -> model /\ [ ConfirmNewSession ]
@@ -123,7 +126,8 @@ picking model = case _ of
         /\ [ LookUpPlaces (trim p.query) ]
     _ -> model /\ []
   PlacesFound found ->
-    withPicker model (map _ { lookup = either LookupFailed Results found }) /\ []
+    withPicker model (map _ { lookup = either (LookupFailed <<< _.message) Results found })
+      /\ either (reportLookup model) (const []) found
   ChoosePlace f -> case model of
     InLobby lobby | not lobby.vibe.locked ->
       InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Just (toPlace f) } }
@@ -136,6 +140,14 @@ picking model = case _ of
       InLobby lobby { sheet = Nothing, vibe = lobby.vibe { place = Nothing } }
         /\ [ StorePlace lobby.session Nothing ]
     _ -> model /\ []
+
+-- | A failed place lookup, unless it was refused over what the person
+-- | typed (a 4xx, such as a query too short): only a network failure or a
+-- | server error is worth hearing about
+reportLookup :: Model -> Failure -> Array Effect
+reportLookup model f = case f.status of
+  Just code | code < 500 -> []
+  _ -> [ ReportError { message: f.message, screen: screenName model, request: Just f.request, status: f.status } ]
 
 -- | Inviting more people, from the lobby or the session sheet
 inviting :: Model -> InviteMessage -> Updated

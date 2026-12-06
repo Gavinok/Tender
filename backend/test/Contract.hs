@@ -63,6 +63,10 @@ spec = do
         it "back to their own locations" $ "place-request-clear" `decodesTo` PlaceRequest Nothing
         it "a price ceiling" $ "ceiling-request" `decodesTo` CeilingRequest (Just 30)
         it "any price" $ "ceiling-request-any" `decodesTo` CeilingRequest Nothing
+        it "an error shown, after a request" $
+            "client-error-request" `decodesTo` ClientError Shown "Unknown user" (Just "swiping") (Just "/api/decision") (Just 404) (Just "abc1234")
+        it "an error shown, with no request" $
+            "client-error-request-without-request" `decodesTo` ClientError Shown "Couldn't search again" (Just "lobby") Nothing Nothing (Just "dev")
   where
     someone = UserId UUID.nil
     fernwood = Place "Fernwood" (Loc 48.43 (-123.34))

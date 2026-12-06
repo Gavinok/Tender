@@ -7,14 +7,14 @@ import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Data.String (Pattern(..), contains)
 import Data.Tuple (Tuple(..), fst, snd)
-import Tender.Api (ApiError(..))
+import Tender.Api (ApiError(..), routeOf)
 import Tender.App (locationText)
 import Tender.Browser (LocationProblem(..))
-import Tender.Effects (Effect(..), copiedFor, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor, undoFor, vibeNewsFor)
+import Tender.Effects (Effect(..), copiedFor, reportShown, firstHeartbeat, placeChangedFor, pollEvery, retryEvery, seconds, toastFor, undoFor, vibeNewsFor)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
 import Tender.Model (DraftStatus(..), LobbySheet(..), Lookup(..), Model(..), Screen(..), Searching(..), Sheet(..), VibeNews(..), draftOf, loadingDraft)
 import Tender.Run (resendFailed)
-import Tender.Types (RestaurantId(..), Revision(..), SessionId(..), UserId(..))
+import Tender.Types (Failure, RestaurantId(..), Revision(..), SessionId(..), UserId(..))
 import Test.Fixtures (blankPicker, decided, friend, here, kelowna, kelownaPlace, likedWithMatches, lobbyAt, matchedOn, me, nope, patio, restaurant, step, swiper, veggie, withMatches, withPeople, yes)
 import Test.Spec (Spec, describe, it)
 import Test.Spec.Assertions (shouldEqual, shouldSatisfy)
@@ -59,12 +59,20 @@ spec = do
 
     it "keeps swiping when a swipe can't be sent, and sends it again later" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (Session (NotSent { id: RestaurantId "a", liked: true }))
-        `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: true } ] }, history = [ yes "a" ] } (Swiping (restaurant "b"))) [ After retryEvery (Session RetryUnsent) ]
+        `shouldEqual` Tuple (Active swiper { upcoming = [], liked = [ restaurant "a" ], outbox { unsent = [ { id: RestaurantId "a", liked: true } ] }, history = [ yes "a" ] } (Swiping (restaurant "b"))) [ After retryEvery (Session RetryUnsent), reportShown (Active swiper (Swiping (restaurant "a"))) "/api/decision" "A swipe couldn't be sent" ]
 
     it "stops resending swipes once the session is gone" do
-      next <- resendFailed (NotFound "Session not found")
+      next <- resendFailed (NotFound gone)
       map (fst <<< step (Active swiper { outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b")))) next
         `shouldEqual` Just (ServerError "Session not found")
+
+    it "reports a resent swipe that finds the session gone, but not one that is only waiting" do
+      let
+        waiting = Active swiper { outbox { unsent = [ { id: RestaurantId "a", liked: true } ] } } (Swiping (restaurant "b"))
+      next <- resendFailed (NotFound gone)
+      map (snd <<< step waiting) next
+        `shouldEqual` Just [ ReportError { message: "Session not found", screen: "swiping", request: Just "/api/undo", status: Just 404 } ]
+      step waiting (Session RetryUnsent) `shouldEqual` Tuple waiting [ Resend (UserId "u") { id: RestaurantId "a", liked: true } ]
 
     it "opens the vibe editor at once, then fills it in with the group's vibe" do
       let
@@ -77,6 +85,8 @@ spec = do
       -- A failure says so, with a way to try again
       fst (step (editing opening) (Session (VibeLoadFailed "Couldn't reach the server")))
         `shouldEqual` editing opening { status = CouldNotOpen "Couldn't reach the server" }
+      snd (step (editing opening) (Session (VibeLoadFailed "Couldn't reach the server")))
+        `shouldEqual` [ reportShown (editing opening) "/api/vibe/:session" "Couldn't reach the server" ]
       -- Arriving after the editor was closed, it opens nothing
       fst (step withSheet (Session (VibeLoaded vibe))) `shouldEqual` withSheet
       -- Nothing can be changed until it's there
@@ -144,7 +154,7 @@ spec = do
 
     it "keeps the cards and tries again at the next heartbeat when the search fails" do
       step (Active swiper { searching = Just (Reloading Nothing) } (Swiping (restaurant "a"))) (Session ReloadFailed)
-        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) []
+        `shouldEqual` Tuple (Active swiper (Swiping (restaurant "a"))) [ reportShown (Active swiper (Swiping (restaurant "a"))) "/api/restaurants" "Couldn't search again with the new vibe" ]
       snd (step (Active swiper (Swiping (restaurant "a"))) (Session (HeardBack (Just { people: [], matches: [], next: 10, vibeRev: Revision 1, vibeChangesLeft: 3 }))))
         `shouldEqual` [ After (seconds 10) (Session Heartbeat), SearchAgain (UserId "u") (Just here) ]
 
@@ -193,7 +203,7 @@ spec = do
         `shouldEqual` Tuple (Active changed { vibeNews = Just (TheyChanged (Revision 1) { places: 1, afterThis: true }) } (Swiping (restaurant "a"))) []
       -- A refused undo says why over the cards
       step (Active changed { vibeNews = Nothing } (Swiping (restaurant "a"))) (Session (VibeRefused "Too many changes"))
-        `shouldEqual` Tuple (Active changed { vibeNews = Just (UndoRefused (Revision 1) "Too many changes") } (Swiping (restaurant "a"))) [ After vibeNewsFor (Session (VibeNewsSeen (Revision 1))) ]
+        `shouldEqual` Tuple (Active changed { vibeNews = Just (UndoRefused (Revision 1) "Too many changes") } (Swiping (restaurant "a"))) [ After vibeNewsFor (Session (VibeNewsSeen (Revision 1))), reportShown (Active changed { vibeNews = Nothing } (Swiping (restaurant "a"))) "/api/wanted/:session" "Too many changes" ]
 
     it "remembers a like that isn't a match yet" do
       step (Active swiper { upcoming = [ restaurant "b" ] } (Swiping (restaurant "a"))) (likedWithMatches "a" [])
@@ -314,6 +324,19 @@ spec = do
         `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { query = "Kelowna", lookup = Looking Nothing }) }) [ LookUpPlaces "Kelowna" ]
       step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Looking Nothing }) }) (Picker (PlacesFound (Right [ kelowna ])))
         `shouldEqual` Tuple (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Results [ kelowna ] }) }) []
+
+    it "reports a place lookup that failed on the network or the server, but not one refused over what was typed" do
+      let
+        picking = InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = Looking Nothing }) }
+        failedWith status = snd (step picking (Picker (PlacesFound (Left { message: "Nope", request: "/api/places", status }))))
+        reported status = [ ReportError { message: "Nope", screen: "lobby", request: Just "/api/places", status } ]
+      failedWith Nothing `shouldEqual` reported Nothing
+      failedWith (Just 502) `shouldEqual` reported (Just 502)
+      failedWith (Just 400) `shouldEqual` []
+      failedWith (Just 429) `shouldEqual` []
+      -- It still says so on screen
+      fst (step picking (Picker (PlacesFound (Left { message: "Nope", request: "/api/places", status: Just 400 }))))
+        `shouldEqual` InLobby lobbyAt { sheet = Just (PlacePicker blankPicker { lookup = LookupFailed "Nope" }) }
 
     it "shares the chosen place with the session, and can go back to locations" do
       step (InLobby lobbyAt { sheet = Just (PlacePicker blankPicker) }) (Picker (ChoosePlace kelowna))
@@ -500,7 +523,7 @@ spec = do
           `shouldEqual` Tuple (Active withMore { wanted { rev = Revision 1 } } (Swiping (restaurant "a"))) []
       it "searches further next if getting more failed" do
         step (Active withMore { searching = Just GettingMore } NoneLeft) (Session MoreFailed)
-          `shouldEqual` Tuple (Active swiper NoneLeft) []
+          `shouldEqual` Tuple (Active swiper NoneLeft) [ reportShown (Active swiper NoneLeft) "/api/restaurants" "Couldn't get more restaurants" ]
 
     it "opens and closes the list of matches" do
       step (Active swiper (Swiping (restaurant "a"))) (Session ToggleMatches)
@@ -537,4 +560,29 @@ spec = do
         `shouldEqual` Tuple (Active swiper { history = [ nope "a" ] } NoneLeft) []
 
     it "shows errors" do
-      step Loading (FailedToLoad "nope") `shouldEqual` Tuple (ServerError "nope") []
+      step Loading (FailedToLoad (failure "nope")) `shouldEqual` Tuple (ServerError "nope") [ ReportError { message: "nope", screen: "loading", request: Just "/api/undo", status: Just 404 } ]
+      -- With the screen the person was on
+      snd (step (Active swiper (Swiping (restaurant "a"))) (FailedToLoad (failure "Unknown user")))
+        `shouldEqual` [ ReportError { message: "Unknown user", screen: "swiping", request: Just "/api/undo", status: Just 404 } ]
+
+    it "names a request by its route, never with the ids in it" do
+      routeOf "addtosession/abc?user=xyz" `shouldEqual` "/api/addtosession/:session"
+      routeOf "places?q=thai" `shouldEqual` "/api/places"
+      routeOf "decision" `shouldEqual` "/api/decision"
+      routeOf "vibe/abc" `shouldEqual` "/api/vibe/:session"
+      routeOf "newsession" `shouldEqual` "/api/newsession"
+      contains (Pattern "xyz") (routeOf "addtosession/abc?user=xyz") `shouldEqual` false
+
+    it "reports a failed search, but not a successful one" do
+      snd (step (Active swiper (Swiping (restaurant "a"))) (Session ReloadFailed))
+        `shouldEqual` [ reportShown (Active swiper (Swiping (restaurant "a"))) "/api/restaurants" "Couldn't search again with the new vibe" ]
+      snd (step (Active swiper Fetching) (Session (Loaded { restaurants: [], othersLiked: [], vibe: [], craving: Nothing, ceiling: Nothing, radius: 5000.0, maxRadius: 50000.0, rev: Revision 0, more: false })))
+        `shouldEqual` []
+      snd (step (InLobby lobbyAt) (JoinSession (SessionId "s") "link")) `shouldEqual` [ CheckVibe (SessionId "s") ]
+
+-- | A failed request, as the API reports it: the session is gone
+failure :: String -> Failure
+failure message = { message, request: "/api/undo", status: Just 404 }
+
+gone :: Failure
+gone = failure "Session not found"

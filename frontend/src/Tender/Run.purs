@@ -13,14 +13,14 @@ import Data.Foldable (for_)
 import Data.Maybe (Maybe(..), maybe)
 import Effect.Aff (Aff, attempt, delay)
 import Effect.Class (liftEffect)
-import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, moreRestaurants, setCeiling, setCraving, setPlace, setVibe, setWanted, undo)
+import Tender.Api (ApiError(..), createSession, decide, findPlaces, getRestaurants, getVibe, heartbeat, joinSession, moreRestaurants, reportError, setCeiling, setCraving, setPlace, setVibe, setWanted, undo)
 import Tender.Browser (Shared(..), confirmLeave, existingSession, geolocation, leaveField, reload, rememberSession, rememberUser, rememberedUser, shareLink, shareOrCopy, startNewSession, tabHidden, vibrate)
 import Tender.Effects (Effect(..), pollEvery, retryEvery, seconds)
 import Tender.Message (InviteMessage(..), LobbyMessage(..), Message(..), PickerMessage(..), SessionMessage(..))
 import Tender.Model (Decision, locOf)
 import Tender.Swipe (flyOut)
 import Tender.Swipe as Swipe
-import Tender.Types (ErrorMessage)
+import Tender.Types (ErrorMessage, Failure)
 import Tender.Vibe (Vibe)
 
 run :: Effect -> Aff (Maybe Message)
@@ -80,7 +80,7 @@ run = case _ of
     Left (Failed _) -> Session MoreFailed
     Left gone -> failed gone
   SearchPast user loc from -> Just <<< either failed (Session <<< Loaded) <$> getRestaurants user loc (Just from)
-  LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap errorText <$> findPlaces query
+  LookUpPlaces query -> Just <<< Picker <<< PlacesFound <<< lmap failure <$> findPlaces query
   Locate session user -> Just <<< Started session user <$> geolocation
   StartAt session user place -> setPlace session (Just place) $> Just (Started session user (Right (locOf place)))
   SendSwipe user decision -> do
@@ -93,6 +93,7 @@ run = case _ of
     if hidden then run (After (seconds wait) (Session Heartbeat))
     else Just <<< Session <<< HeardBack <<< either (const Nothing) Just <$> heartbeat user
   Vibrate -> liftEffect vibrate $> Nothing
+  ReportError report -> reportError report $> Nothing
 
 -- | A resent swipe that fails again waits for another go, unless the
 -- | session is gone
@@ -113,9 +114,12 @@ savedVibe = either (const Nothing) (Just <<< Lobby <<< VibeSaved)
 
 -- | Show a failed request to the user
 failed :: ApiError -> Message
-failed = FailedToLoad <<< errorText
+failed = FailedToLoad <<< failure
+
+failure :: ApiError -> Failure
+failure = case _ of
+  NotFound f -> f
+  Failed f -> f
 
 errorText :: ApiError -> ErrorMessage
-errorText = case _ of
-  NotFound e -> e
-  Failed e -> e
+errorText = _.message <<< failure

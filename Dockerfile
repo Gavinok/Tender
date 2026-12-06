@@ -31,6 +31,9 @@ WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+# The build's commit, which the app reports with its errors (Parcel inlines it)
+ARG TENDER_COMMIT=dev
+ENV TENDER_COMMIT=$TENDER_COMMIT
 RUN npx spago bundle \
  && npx parcel build assets/index.html --dist-dir dist --public-url / --no-source-maps \
  && cp assets/og.png dist/og.png
