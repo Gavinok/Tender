@@ -8,6 +8,7 @@ module App (
     siteLimitReached,
     sessionFull,
     noLocationYet,
+    reportEntry,
 ) where
 
 import Control.Concurrent (threadDelay)
@@ -15,7 +16,7 @@ import Control.Concurrent.Async (async, link)
 import Control.Exception (SomeException, try)
 import Control.Monad (forever, unless, when)
 import Control.Monad.IO.Class (liftIO)
-import Data.Char (isControl)
+import Data.Char (isPrint)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text qualified as T
@@ -69,7 +70,7 @@ import Data.Set qualified as Set
 import Db
 import Fetch (FetchError)
 import Limits (Counter, Limit (..), Recent, chargeNow, newCounter, newRecent, remaining, remember, seenRecently, trySpend)
-import Log (LogFormat (..), Logger, Severity (..), newLogger)
+import Log (FieldLogger, Fields, LogFormat (..), Logger, Severity (..), newFieldLogger, newLogger)
 import OpenStreetMap (openStreetMap)
 import Places
 import Presence (Deal (..), Presence, Seen (..), dealtNow, lookupAll, newPresence, nextHeartbeatFor, people, pruneStale, seenNow)
@@ -92,6 +93,8 @@ data Env = Env
     -- ^ The built frontend to serve, when set (in production)
     , envLimits :: Limits
     , envLog :: Logger
+    , envLogFields :: FieldLogger
+    -- ^ The same log, with named fields beside the message
     , envPresence :: Presence
     -- ^ Who in each session was heard from lately, and what they were shown
     , envFindPlaces :: Maybe (Text -> IO (Either FetchError [Found]))
@@ -225,6 +228,7 @@ providersFromEnv logAt placesKey yelpKey order = concat <$> traverse provider (T
 server :: IO ()
 server = do
     format <- getEnv "TENDER_LOG_FORMAT"
+    let logFields = newFieldLogger (if format == Just "json" then Json else Plain)
     logAt <- case format of
         Nothing -> pure (newLogger Plain)
         Just "plain" -> pure (newLogger Plain)
@@ -254,7 +258,7 @@ server = do
     scotty port $ do
         -- Cloud Run logs every request itself, so only log them here locally
         unless (format == Just "json") $ middleware logStdout
-        app (Env pool providers placesKey static limits logAt presence (findPlaces <$> placesKey) more revision)
+        app (Env pool providers placesKey static limits logAt logFields presence (findPlaces <$> placesKey) more revision)
 
 {- | Delete sessions older than a day, every hour, so the database (in
 memory on Cloud Run) doesn't grow for as long as the server runs. Should
@@ -338,11 +342,33 @@ maxReportShort = 100
 maxReportCommit = 64
 maxReportBrowser = 300
 
-{- | A client-supplied field for one log line: cut to the length, with
-control characters (newlines included) turned into spaces
+{- | A client-supplied field for the log: cut to the length, with anything
+not printable (control characters, line and paragraph separators, bidi
+overrides, zero-width characters) turned into a space
 -}
-clean :: Int -> Text -> Text
-clean n = T.strip . T.map (\c -> if isControl c then ' ' else c) . T.take n
+forLog :: Int -> Text -> Text
+forLog n = T.strip . T.map (\c -> if isPrint c then c else ' ') . T.take n
+
+{- | What the log says about a client's report, given the server's revision
+and the browser's user agent: the message the app showed, and the rest as
+fields. Nothing client-supplied is part of a field's name or the message
+beyond the shown text, so a value can't forge another field.
+-}
+reportEntry :: Text -> Maybe Text -> ClientError -> (Text, Fields)
+reportEntry revision agent report =
+    ( forLog maxReportMessage (ceMessage report)
+    ,
+        [ ("revision", revision)
+        , ("frontend", field maxReportCommit (ceCommit report))
+        , ("kind", if ceKind report == Just "uncaught" then "uncaught" else "shown")
+        , ("screen", field maxReportShort (ceScreen report))
+        , ("request", field maxReportShort (ceRequest report))
+        , ("status", maybe "-" (T.pack . show) (ceStatus report))
+        , ("browser", field maxReportBrowser agent)
+        ]
+    )
+  where
+    field n = maybe "-" (\t -> let c = forLog n t in if T.null c then "-" else c)
 
 -- | Largest request body accepted, in bytes
 maxBody :: Word64
@@ -616,24 +642,10 @@ app env = do
         ok <- liftIO $ trySpend (reportsPerVisitor (envLimits env)) visitor 1
         unless ok $ errorResponse status429 visitorLimitReached >> finish
         report <- jsonData
-        agent <- header "User-Agent"
-        let message = clean maxReportMessage (ceMessage report)
+        agent <- fmap TL.toStrict <$> header "User-Agent"
+        let (message, fields) = reportEntry (envRevision env) agent report
         when (T.null message) $ errorResponse status400 "Nothing to report" >> finish
-        let field n = maybe "-" (\t -> let c = clean n t in if T.null c then "-" else c)
-            uncaught = ceKind report == Just "uncaught"
-            line =
-                T.unpack . T.unwords $
-                    [ "Client error (" <> (if uncaught then "uncaught" else "shown") <> "):"
-                    , "revision=" <> envRevision env
-                    , "frontend=" <> field maxReportCommit (ceCommit report)
-                    , "screen=" <> field maxReportShort (ceScreen report)
-                    , "request=" <> field maxReportShort (ceRequest report)
-                    , "status=" <> maybe "-" (T.pack . show) (ceStatus report)
-                    , "user=" <> field 16 (ceUser report)
-                    , "browser=" <> field maxReportBrowser (TL.toStrict <$> agent)
-                    , "message=" <> T.pack (show (T.unpack message))
-                    ]
-        liftIO $ envLog env (if uncaught then Error else Warning) line
+        liftIO $ envLogFields env (if ceKind report == Just "uncaught" then Error else Warning) message fields
         status status204
 
     -- Anything else: the frontend's files, and its page for every other path

@@ -2,7 +2,7 @@
 
 module Main (main) where
 
-import Data.Aeson (Value (Array, Null, String), eitherDecode, object, toJSON)
+import Data.Aeson (Value (Array, Null, String), eitherDecode, encode, object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (Parser, Value (Object), parseEither)
 import Data.Bifunctor (first)
@@ -14,6 +14,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Database.SQLite.Simple (Connection, Only (..), execute_, query_, withConnection)
 import Limits (Limit (..), left, rememberAt, seenAt, spend)
+import Log (Severity (..), renderJson, renderPlain)
 import Network.HTTP.Simple (parseRequest_, setRequestHeaders)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
@@ -119,6 +120,18 @@ pagesOf pages token =
 main :: IO ()
 main = hspec $ do
     describe "endpoints" Endpoints.spec
+    describe "Log" $ do
+        let fields = [("revision", "rev-1"), ("browser", "Caf\233 \"Q\" \\ \n x")]
+        it "writes a JSON line with each field as its own key" $ do
+            let line = encode (renderJson Warning "Client error" fields)
+            eitherDecode line
+                `shouldBe` Right (object ["severity" .= ("WARNING" :: Text), "message" .= ("Client error" :: Text), "revision" .= ("rev-1" :: Text), "browser" .= ("Caf\233 \"Q\" \\ \n x" :: Text)])
+            L8.elem '\n' line `shouldBe` False
+        it "writes plain fields as quoted values, escaping quotes and backslashes and keeping UTF-8" $
+            renderPlain Warning "Client error" fields
+                `shouldBe` "Warning: Client error revision=\"rev-1\" browser=\"Caf\233 \\\"Q\\\" \\\\   x\""
+        it "writes a plain message without fields or prefix as it is" $
+            renderPlain Info "Starting" [] `shouldBe` "Starting"
     describe "contract with the frontend" Contract.spec
     describe "properties" Properties.spec
     describe "parsePlaces" $ do

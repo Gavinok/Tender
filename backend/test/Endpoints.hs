@@ -18,19 +18,19 @@ import Test.Hspec
 import Test.Hspec.Wai
 import Test.Hspec.Wai.Matcher (MatchBody (..), bodyEquals)
 
-import App (Env (..), application, newLimitsWith, noLocationYet, sessionFull, siteLimitReached, visitorLimitReached)
+import App (Env (..), application, newLimitsWith, noLocationYet, reportEntry, sessionFull, siteLimitReached, visitorLimitReached)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Db (initDb, openPool)
 import Fetch (FetchError)
 import Fixtures
-import Log (Logger, Severity (..))
+import Log (FieldLogger, Logger, Severity (..))
 import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
 import Provider (Provider (..), Searched (..), onePage)
 import Restaurant
 import Vibe (Chip (..), Found (..), More (..), Place (..), Revision (..), Search (..), ceilingOf)
-import Wire (DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), WantedResponse (..))
+import Wire (ClientError (..), DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), WantedResponse (..))
 
 -- | Always finds the same two places, without calling anyone
 fake :: Provider
@@ -92,17 +92,17 @@ appLooking :: Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchErr
 appLooking = appFrom fake
 
 appFrom :: Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
-appFrom = appLogging (\_ _ -> pure ())
+appFrom = appLogging (\_ _ -> pure ()) (\_ _ _ -> pure ())
 
--- | The app logging to the given logger
-appLogging :: Logger -> Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
-appLogging logger source searchCap photoCap static lookup' = do
+-- | The app logging to the given loggers
+appLogging :: Logger -> FieldLogger -> Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
+appLogging logger fieldLogger source searchCap photoCap static lookup' = do
     db <- freshDb
     limits <- newLimitsWith searchCap photoCap
     pool <- openPool db
     presence <- newPresence
     more <- newIORef Map.empty
-    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits logger presence lookup' more "local")
+    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits logger fieldLogger presence lookup' more "local")
 
 app :: IO Application
 app = appWith 1000 1000 Nothing
@@ -422,37 +422,46 @@ spec = do
             -- Posts reports to a fresh app and gives each status with what was logged
             posting bodies = do
                 logged <- newIORef []
-                application' <- appLogging (\s l -> modifyIORef' logged ((s, l) :)) fake 1000 1000 Nothing (Just lookUp)
+                application' <- appLogging (\_ _ -> pure ()) (\s m f -> modifyIORef' logged ((s, m, f) :)) fake 1000 1000 Nothing (Just lookUp)
                 let send b =
                         let req = (setPath defaultRequest "/api/client-error"){requestMethod = methodPost, requestHeaders = [("Content-Type", "application/json")], requestBodyLength = KnownLength (fromIntegral (L8.length b))}
                          in (\r -> (simpleStatus r, simpleBody r)) <$> srequest (SRequest req b)
                 statuses <- runSession (traverse send bodies) application'
                 (,) statuses . reverse <$> readIORef logged
-        it "logs a report with the revision and the app's commit, and answers with nothing" $ do
+        it "logs a report with the revision and the app's commit as fields, and answers with nothing" $ do
             (answers, logged) <- posting [report "Something went wrong"]
             answers `shouldBe` [(status204, "")]
-            case logged of
-                [(Warning, l)] -> do
-                    l `shouldContain` "revision=local"
-                    l `shouldContain` "frontend=abc123"
-                    l `shouldContain` "request=/api/decision"
-                    l `shouldContain` "Something went wrong"
-                other -> expectationFailure (show other)
+            logged
+                `shouldBe` [
+                               ( Warning
+                               , "Something went wrong"
+                               ,
+                                   [ ("revision", "local")
+                                   , ("frontend", "abc123")
+                                   , ("kind", "shown")
+                                   , ("screen", "swiping")
+                                   , ("request", "/api/decision")
+                                   , ("status", "404")
+                                   , ("browser", "-")
+                                   ]
+                               )
+                           ]
         it "logs an uncaught JavaScript error as an error" $ do
             (_, logged) <- posting [encode (object ["message" .= ("boom" :: Text), "kind" .= ("uncaught" :: Text)])]
-            map fst logged `shouldBe` [Error]
-        it "keeps client text from making a second line or field" $ do
-            (_, logged) <- posting [report "a\nWARNING: fake\r\nstatus=200\tx"]
+            [s | (s, _, _) <- logged] `shouldBe` [Error]
+        it "keeps client text from making a second line or another field" $ do
+            (_, logged) <- posting [encode (object ["message" .= ("a\nWARNING: fake\r\nx" :: Text), "screen" .= ("x revision=forged status=200" :: Text)])]
             case logged of
-                [(_, l)] -> do
-                    filter (`elem` ("\n\r\t" :: String)) l `shouldBe` ""
+                [(_, m, fields)] -> do
+                    filter (`elem` ("\n\r\t" :: String)) (T.unpack m) `shouldBe` ""
+                    lookup "revision" fields `shouldBe` Just "local"
+                    lookup "screen" fields `shouldBe` Just "x revision=forged status=200"
+                    length fields `shouldBe` 7
                 _ -> expectationFailure (show logged)
         it "keeps only the start of a long message" $ do
             (answers, logged) <- posting [report (T.replicate 5000 "x")]
             map fst answers `shouldBe` [status204]
-            case logged of
-                [(_, l)] -> length l `shouldSatisfy` (< 900)
-                _ -> expectationFailure (show logged)
+            [T.length m | (_, m, _) <- logged] `shouldBe` [500]
         it "refuses a report without a message" $ do
             (answers, logged) <- posting [encode (object ["screen" .= ("lobby" :: Text)]), report "  \n ", report ""]
             map fst answers `shouldBe` [status422, status400, status400]
@@ -464,6 +473,21 @@ spec = do
             (answers, logged) <- posting (replicate 21 (report "x"))
             map fst answers `shouldBe` replicate 20 status204 <> [status429]
             length logged `shouldBe` 20
+
+    describe "reportEntry" $ do
+        let entry = reportEntry "rev" (Just "Agent")
+            plain m = ClientError Nothing m Nothing Nothing Nothing Nothing Nothing
+        it "turns newlines, separators, bidi overrides and zero-width characters into spaces" $
+            fst (entry (plain "a\x2028\&b\x2029\&c\x202E\&d\x200B\&e\nf")) `shouldBe` "a b c d e f"
+        it "keeps readable text as it is" $
+            fst (entry (plain "caf\233 \x1F37D")) `shouldBe` "caf\233 \x1F37D"
+        it "cuts each field to its length" $ do
+            let (m, fields) = entry (ClientError Nothing (T.replicate 600 "m") (Just (T.replicate 200 "s")) (Just (T.replicate 200 "r")) Nothing (Just (T.replicate 200 "c")) Nothing)
+            T.length m `shouldBe` 500
+            map (fmap T.length . (`lookup` fields)) ["screen", "request", "frontend"] `shouldBe` [Just 100, Just 100, Just 64]
+        it "marks what wasn't sent" $
+            snd (entry (plain "m")) `shouldBe` [("revision", "rev"), ("frontend", "-"), ("kind", "shown"), ("screen", "-"), ("request", "-"), ("status", "-"), ("browser", "Agent")]
+
     -- hspec-wai always says a body is 0 bytes long, so these set the length themselves
     describe "request bodies" $
         forM_ [("of a known length", KnownLength 20000), ("sent in chunks", ChunkedBody)] $ \(how, len) ->
