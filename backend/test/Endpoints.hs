@@ -8,7 +8,7 @@ import Data.ByteString.Lazy.Char8 qualified as L8
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Network.HTTP.Types (methodGet, methodPost, status204, status400, status413, status422, status429)
+import Network.HTTP.Types (methodGet, methodPost, status200, status204, status400, status403, status413, status415, status422, status429)
 import Network.Wai (Application, RequestBodyLength (..), defaultRequest, requestBodyLength, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), runSession, setPath, srequest)
 import System.Directory (createDirectory, getTemporaryDirectory)
@@ -18,7 +18,7 @@ import Test.Hspec
 import Test.Hspec.Wai
 import Test.Hspec.Wai.Matcher (MatchBody (..), bodyEquals)
 
-import App (Env (..), application, newLimitsWith, noLocationYet, reportEntry, sessionFull, siteLimitReached, visitorLimitReached)
+import App (Env (..), application, newLimitsWith, newLimitsWithReports, noLocationYet, reportEntry, sessionFull, siteLimitReached, visitorLimitReached)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Db (initDb, openPool)
@@ -30,7 +30,7 @@ import Presence (Activity (..), Person (..), newPresence)
 import Provider (Provider (..), Searched (..), onePage)
 import Restaurant
 import Vibe (Chip (..), Found (..), More (..), Place (..), Revision (..), Search (..), ceilingOf)
-import Wire (ClientError (..), DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), WantedResponse (..))
+import Wire (ClientError (..), DecisionResponse (..), ErrorResponse (..), Lobby (..), PresenceResponse (..), ReportKind (..), WantedResponse (..))
 
 -- | Always finds the same two places, without calling anyone
 fake :: Provider
@@ -96,9 +96,13 @@ appFrom = appLogging (\_ _ -> pure ()) (\_ _ _ -> pure ())
 
 -- | The app logging to the given loggers
 appLogging :: Logger -> FieldLogger -> Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
-appLogging logger fieldLogger source searchCap photoCap static lookup' = do
+appLogging = appReporting 2000
+
+-- | The app with a site-wide daily cap on error reports
+appReporting :: Int -> Logger -> FieldLogger -> Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
+appReporting reportCap logger fieldLogger source searchCap photoCap static lookup' = do
     db <- freshDb
-    limits <- newLimitsWith searchCap photoCap
+    limits <- newLimitsWithReports searchCap photoCap reportCap
     pool <- openPool db
     presence <- newPresence
     more <- newIORef Map.empty
@@ -419,15 +423,18 @@ spec = do
 
     describe "POST /api/client-error" $ do
         let report msg = encode (object ["message" .= (msg :: Text), "screen" .= ("swiping" :: Text), "request" .= ("/api/decision" :: Text), "status" .= (404 :: Int), "commit" .= ("abc123" :: Text), "kind" .= ("shown" :: Text)])
-            -- Posts reports to a fresh app and gives each status with what was logged
-            posting bodies = do
+            json = [("Content-Type", "application/json")]
+            -- A request straight to the app, with the length hspec-wai wouldn't give
+            raw method path headers b =
+                let req = (setPath defaultRequest path){requestMethod = method, requestHeaders = headers, requestBodyLength = KnownLength (fromIntegral (L8.length b))}
+                 in srequest (SRequest req b)
+            -- Sends reports with the headers to an app with the report cap, giving each status and what was logged
+            sending cap headers bodies = do
                 logged <- newIORef []
-                application' <- appLogging (\_ _ -> pure ()) (\s m f -> modifyIORef' logged ((s, m, f) :)) fake 1000 1000 Nothing (Just lookUp)
-                let send b =
-                        let req = (setPath defaultRequest "/api/client-error"){requestMethod = methodPost, requestHeaders = [("Content-Type", "application/json")], requestBodyLength = KnownLength (fromIntegral (L8.length b))}
-                         in (\r -> (simpleStatus r, simpleBody r)) <$> srequest (SRequest req b)
-                statuses <- runSession (traverse send bodies) application'
+                application' <- appReporting cap (\_ _ -> pure ()) (\s m f -> modifyIORef' logged ((s, m, f) :)) fake 1000 1000 Nothing (Just lookUp)
+                statuses <- runSession (traverse (fmap (\r -> (simpleStatus r, simpleBody r)) . raw methodPost "/api/client-error" headers) bodies) application'
                 (,) statuses . reverse <$> readIORef logged
+            posting = sending 2000 json
         it "logs a report with the revision and the app's commit as fields, and answers with nothing" $ do
             (answers, logged) <- posting [report "Something went wrong"]
             answers `shouldBe` [(status204, "")]
@@ -446,9 +453,16 @@ spec = do
                                    ]
                                )
                            ]
-        it "logs an uncaught JavaScript error as an error" $ do
+        it "logs an uncaught JavaScript error at the same severity, with its kind as a field" $ do
             (_, logged) <- posting [encode (object ["message" .= ("boom" :: Text), "kind" .= ("uncaught" :: Text)])]
-            [s | (s, _, _) <- logged] `shouldBe` [Error]
+            [(s, lookup "kind" f) | (s, _, f) <- logged] `shouldBe` [(Warning, Just "uncaught")]
+        it "refuses a kind it doesn't know" $ do
+            (answers, logged) <- posting [encode (object ["message" .= ("boom" :: Text), "kind" .= ("fatal" :: Text)])]
+            map fst answers `shouldBe` [status422]
+            logged `shouldBe` []
+        it "ignores a user, which never reaches the log" $ do
+            (_, logged) <- posting [encode (object ["message" .= ("boom" :: Text), "user" .= ("0b3f-secret" :: Text)])]
+            show logged `shouldNotContain` "secret"
         it "keeps client text from making a second line or another field" $ do
             (_, logged) <- posting [encode (object ["message" .= ("a\nWARNING: fake\r\nx" :: Text), "screen" .= ("x revision=forged status=200" :: Text)])]
             case logged of
@@ -469,22 +483,56 @@ spec = do
         it "refuses a report over the request size limit" $ do
             (answers, _) <- posting [report (T.replicate 20000 "x")]
             map fst answers `shouldBe` [status413]
-        it "refuses a visitor's 21st report in an hour without using up their swipes" $ do
-            (answers, logged) <- posting (replicate 21 (report "x"))
-            map fst answers `shouldBe` replicate 20 status204 <> [status429]
-            length logged `shouldBe` 20
+        it "takes JSON with a charset parameter" $ do
+            (answers, _) <- sending 2000 [("Content-Type", "Application/JSON; charset=utf-8")] [report "x"]
+            map fst answers `shouldBe` [status204]
+        it "refuses anything but JSON, which a page on another site could send without a preflight" $ do
+            forM_ [[("Content-Type", "text/plain")], [("Content-Type", "application/x-www-form-urlencoded")], []] $ \headers -> do
+                (answers, logged) <- sending 2000 headers [report "x"]
+                map fst answers `shouldBe` [status415]
+                logged `shouldBe` []
+        it "refuses a request the browser says is cross-site, but not a same-site or same-origin one" $ do
+            (answers, logged) <- sending 2000 (("Sec-Fetch-Site", "cross-site") : json) [report "x"]
+            map fst answers `shouldBe` [status403]
+            logged `shouldBe` []
+            forM_ ["same-origin", "same-site", "none"] $ \site -> do
+                (ok, _) <- sending 2000 (("Sec-Fetch-Site", site) : json) [report "x"]
+                map fst ok `shouldBe` [status204]
+        it "counts refused requests against the visitor's limit" $ do
+            (answers, _) <- sending 2000 [] (replicate 21 (report "x"))
+            map fst answers `shouldBe` replicate 20 status415 <> [status429]
+        it "refuses a visitor's 21st report in an hour, and leaves their swipes alone" $ do
+            logged <- newIORef []
+            application' <- appLogging (\_ _ -> pure ()) (\s m f -> modifyIORef' logged ((s, m, f) :)) fake 1000 1000 Nothing (Just lookUp)
+            (answers, decided) <- flip runSession application' $ do
+                s <- unquote . simpleBody <$> raw methodGet "/api/newsession" [] ""
+                u <- unquote . simpleBody <$> raw methodGet ("/api/addtosession/" <> encodeText s) [] ""
+                answers <- traverse (fmap simpleStatus . raw methodPost "/api/client-error" json) (replicate 21 (report "x"))
+                decided <- raw methodPost "/api/decision" json (encode (object ["user" .= u, "restaurant" .= ("p1" :: Text), "liked" .= True]))
+                pure (answers, simpleStatus decided)
+            answers `shouldBe` replicate 20 status204 <> [status429]
+            decided `shouldBe` status200
+            length <$> readIORef logged `shouldReturn` 20
+        it "refuses reports past the site's daily cap with the site's message, and logs nothing" $ do
+            (answers, logged) <- sending 2 json (replicate 3 (report "x"))
+            map fst answers `shouldBe` [status204, status204, status429]
+            snd (last answers) `shouldBe` encode (ErrorResponse siteLimitReached)
+            length logged `shouldBe` 2
 
     describe "reportEntry" $ do
         let entry = reportEntry "rev" (Just "Agent")
-            plain m = ClientError Nothing m Nothing Nothing Nothing Nothing Nothing
+            plain m = ClientError Shown m Nothing Nothing Nothing Nothing
         it "turns newlines, separators, bidi overrides and zero-width characters into spaces" $
             fst (entry (plain "a\x2028\&b\x2029\&c\x202E\&d\x200B\&e\nf")) `shouldBe` "a b c d e f"
         it "keeps readable text as it is" $
             fst (entry (plain "caf\233 \x1F37D")) `shouldBe` "caf\233 \x1F37D"
         it "cuts each field to its length" $ do
-            let (m, fields) = entry (ClientError Nothing (T.replicate 600 "m") (Just (T.replicate 200 "s")) (Just (T.replicate 200 "r")) Nothing (Just (T.replicate 200 "c")) Nothing)
+            let (m, fields) = entry (ClientError Shown (T.replicate 600 "m") (Just (T.replicate 200 "s")) (Just (T.replicate 200 "r")) Nothing (Just (T.replicate 200 "c")))
             T.length m `shouldBe` 500
             map (fmap T.length . (`lookup` fields)) ["screen", "request", "frontend"] `shouldBe` [Just 100, Just 100, Just 64]
+        it "keeps a status only when it's an HTTP one" $
+            [lookup "status" (snd (entry (ClientError Shown "m" Nothing Nothing (Just code) Nothing))) | code <- [99, 100, 404, 599, 600, -1]]
+                `shouldBe` [Just "-", Just "100", Just "404", Just "599", Just "-", Just "-"]
         it "marks what wasn't sent" $
             snd (entry (plain "m")) `shouldBe` [("revision", "rev"), ("frontend", "-"), ("kind", "shown"), ("screen", "-"), ("request", "-"), ("status", "-"), ("browser", "Agent")]
 

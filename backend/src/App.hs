@@ -4,6 +4,7 @@ module App (
     Env (..),
     Limits,
     newLimitsWith,
+    newLimitsWithReports,
     visitorLimitReached,
     siteLimitReached,
     sessionFull,
@@ -52,7 +53,7 @@ import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
 import Data.Text.Lazy qualified as TL
-import Network.HTTP.Types (Status, status200, status204, status400, status404, status409, status413, status429, status502, status503)
+import Network.HTTP.Types (Status, status200, status204, status400, status403, status404, status409, status413, status415, status429, status502, status503)
 import Network.Mime (MimeMap, defaultMimeMap, defaultMimeType, mimeByExt)
 import Network.Wai (Application, rawPathInfo, remoteHost)
 import Network.Wai.Middleware.AddHeaders (addHeaders)
@@ -123,6 +124,8 @@ data Limits = Limits
     -- ^ Joins, vibe changes and likes, which all add to the database
     , reportsPerVisitor :: Counter
     -- ^ Error reports, apart from writes so a broken page can't use up someone's swipes
+    , reportsToday :: Counter
+    -- ^ Error reports for the whole site, so the log can't be flooded from many addresses
     , recentPlaces :: Recent
     -- ^ Places our searches returned lately; photos are only served for these
     , heartbeatsPerUser :: Counter
@@ -140,11 +143,16 @@ newLimits :: IO Limits
 newLimits = do
     searches <- numberSetting "TENDER_MAX_SEARCHES_PER_DAY" 300
     photos <- numberSetting "TENDER_MAX_PHOTOS_PER_DAY" 3000
-    newLimitsWith searches photos
+    reports <- numberSetting "TENDER_MAX_REPORTS_PER_DAY" 2000
+    newLimitsWithReports searches photos reports
 
 -- | Limits with the given site-wide daily caps on searches and photos
 newLimitsWith :: Int -> Int -> IO Limits
-newLimitsWith searches photos = do
+newLimitsWith searches photos = newLimitsWithReports searches photos 2000
+
+-- | Limits with the given site-wide daily caps on searches, photos and error reports
+newLimitsWithReports :: Int -> Int -> Int -> IO Limits
+newLimitsWithReports searches photos reports = do
     let day = 24 * 60 * 60
         hour = 60 * 60
     Limits
@@ -154,6 +162,7 @@ newLimitsWith searches photos = do
         <*> newCounter (Limit hour 400)
         <*> newCounter (Limit hour 600)
         <*> newCounter (Limit hour 20)
+        <*> newCounter (Limit day reports)
         -- Long enough for a session, and place ids may be kept
         <*> newRecent (6 * hour)
         -- One every 10 seconds is expected; this allows bursts
@@ -360,10 +369,10 @@ reportEntry revision agent report =
     ,
         [ ("revision", revision)
         , ("frontend", field maxReportCommit (ceCommit report))
-        , ("kind", if ceKind report == Just "uncaught" then "uncaught" else "shown")
+        , ("kind", case ceKind report of Shown -> "shown"; Uncaught -> "uncaught")
         , ("screen", field maxReportShort (ceScreen report))
         , ("request", field maxReportShort (ceRequest report))
-        , ("status", maybe "-" (T.pack . show) (ceStatus report))
+        , ("status", maybe "-" (T.pack . show) (ceStatus report >>= \code -> if code >= 100 && code <= 599 then Just code else Nothing))
         , ("browser", field maxReportBrowser agent)
         ]
     )
@@ -639,13 +648,20 @@ app env = do
     -}
     post "/api/client-error" $ do
         visitor <- visitorOf
-        ok <- liftIO $ trySpend (reportsPerVisitor (envLimits env)) visitor 1
-        unless ok $ errorResponse status429 visitorLimitReached >> finish
+        let limits = envLimits env
+        refused <- liftIO $ allowed (reportsPerVisitor limits) (reportsToday limits) visitor 1
+        maybe (pure ()) (\why -> errorResponse status429 why >> finish) refused
+        -- scotty reads any body as JSON, so a page on another site could post
+        -- one as text/plain without a preflight. Only the app's own are taken.
+        contentType' <- fmap (T.toLower . T.strip . T.takeWhile (/= ';') . TL.toStrict) <$> header "Content-Type"
+        when (contentType' /= Just "application/json") $ errorResponse status415 "Send JSON" >> finish
+        fetchSite <- header "Sec-Fetch-Site"
+        when (fetchSite == Just "cross-site") $ errorResponse status403 "Not from here" >> finish
         report <- jsonData
         agent <- fmap TL.toStrict <$> header "User-Agent"
         let (message, fields) = reportEntry (envRevision env) agent report
         when (T.null message) $ errorResponse status400 "Nothing to report" >> finish
-        liftIO $ envLogFields env (if ceKind report == Just "uncaught" then Error else Warning) message fields
+        liftIO $ envLogFields env Warning message fields
         status status204
 
     -- Anything else: the frontend's files, and its page for every other path

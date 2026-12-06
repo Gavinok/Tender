@@ -13,6 +13,7 @@ module Wire (
     DecisionRequest (..),
     UndoRequest (..),
     ClientError (..),
+    ReportKind (..),
 
     -- * Responses
     RestaurantsResponse (..),
@@ -24,7 +25,7 @@ module Wire (
     ErrorResponse (..),
 ) where
 
-import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.!=), (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, withText, (.!=), (.:), (.:?), (.=))
 import Data.Text (Text)
 import GHC.Generics (Generic)
 import Presence (Person)
@@ -110,12 +111,27 @@ data UndoRequest = UndoRequest U.UserId RestaurantId
 instance FromJSON UndoRequest where
     parseJSON = withObject "UndoRequest" $ \o -> UndoRequest <$> o .: "user" <*> o .: "restaurant"
 
+-- | What kind of error a report is about
+data ReportKind
+    = -- | One the app displayed
+      Shown
+    | -- | A JavaScript error or unhandled rejection
+      Uncaught
+    deriving stock (Eq, Show)
+
+instance FromJSON ReportKind where
+    parseJSON = withText "ReportKind" $ \case
+        "shown" -> pure Shown
+        "uncaught" -> pure Uncaught
+        _ -> fail "kind should be shown or uncaught"
+
 {- | POST /api/client-error: what the app showed or caught. Only the message
-is required. Fields are as sent; the handler limits their length.
+is required. Fields are as sent; the handler limits their length. There's
+no user: ids are credentials and don't belong in a log.
 -}
 data ClientError = ClientError
-    { ceKind :: Maybe Text
-    -- ^ "shown" (an error the app displayed) or "uncaught" (a JavaScript error)
+    { ceKind :: ReportKind
+    -- ^ Shown when not given
     , ceMessage :: Text
     , ceScreen :: Maybe Text
     , ceRequest :: Maybe Text
@@ -123,21 +139,18 @@ data ClientError = ClientError
     , ceStatus :: Maybe Int
     , ceCommit :: Maybe Text
     -- ^ The frontend's build
-    , ceUser :: Maybe Text
-    -- ^ A short hash of the user id, never the id
     }
     deriving stock (Eq, Show)
 
 instance FromJSON ClientError where
     parseJSON = withObject "ClientError" $ \o ->
         ClientError
-            <$> o .:? "kind"
+            <$> o .:? "kind" .!= Shown
             <*> o .: "message"
             <*> o .:? "screen"
             <*> o .:? "request"
             <*> o .:? "status"
             <*> o .:? "commit"
-            <*> o .:? "user"
 
 -- | POST /api/restaurants
 data RestaurantsResponse = RestaurantsResponse
