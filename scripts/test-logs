@@ -1,0 +1,55 @@
+#!/bin/sh
+# Checks scripts/logs.jq, which formats and groups logs, against a small
+# hand-written sample (scripts/test-logs.d/sample.json): `scripts/test-logs`.
+# Needs only jq. Times print in UTC here so the output doesn't depend on
+# where it runs.
+set -eu
+dir=$(dirname "$0")
+export TZ=UTC
+status=0
+
+check() { # name, mode, expected output
+  actual=$(jq -r --arg mode "$2" -f "$dir/logs.jq" "$dir/test-logs.d/sample.json")
+  if [ "$actual" = "$3" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1"
+    printf 'expected:\n%s\nactual:\n%s\n' "$3" "$actual"
+    status=1
+  fi
+}
+
+check "lines" lines "10:00:01 ERROR   Google Places failed: BadStatus 500  revision=8388d6f frontend=4758470 kind=search
+10:00:02 WARNING Google Places failed: BadStatus 500  revision=8388d6f frontend=8388d6f
+10:00:03 WARNING Truncated response body. Usually a timeout.
+10:00:04 WARNING 404 POST /api/decision/sess-one 12ms
+10:00:05 WARNING 404 POST /api/decision/sess-two/x 4ms
+10:00:06 INFO    200 GET /api/addtosession/sess-one 1.5s
+10:00:07 WARNING 404 GET /sess-one 0ms
+10:00:08 WARNING 404 GET /sess-two 0ms
+10:00:09 WARNING 404 GET / 0ms
+10:00:10 INFO    Opened http://x/api/a?user=<hidden>&b=1
+10:00:11 DEFAULT tender-server: SQLite3 returned ErrorBusy
+10:00:12 DEFAULT plain stdout, not an error"
+
+check "errors" errors "    1  12-06 10:00  DEFAULT  tender-server: SQLite3 returned ErrorBusy
+    1  12-06 10:00  WARNING  404 GET /
+    2  12-06 10:00  WARNING  404 GET /:session
+    2  12-06 10:00  WARNING  404 POST /api/decision/:id
+    1  12-06 10:00  WARNING  Truncated response body. Usually a timeout.
+    2  12-06 10:00  WARNING  Google Places failed: BadStatus 500  [revision=8388d6f frontend=4758470,8388d6f]"
+
+check "next" next "2026-12-06T10:00:07Z"
+check "ids" ids "a1
+a2
+a3
+a4
+a5
+a6
+a7
+a8
+a9
+b1
+c1
+c2"
+exit $status

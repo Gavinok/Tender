@@ -100,6 +100,24 @@ Then each time:
 Google Places is the main cost, so set daily quotas and a budget alert
 on the Places API before sharing the link.
 
+*** Reading the logs
+#+begin_src sh
+  make logs                  # follows production: the app's lines and the requests
+  make logs PREVIEW=<tag>    # the same for a preview's revision
+  make errors                # the last day's warnings and errors, grouped, newest first
+  make errors SINCE=2h       # a shorter window (anything gcloud's --freshness takes)
+#+end_src
+
+Both only read, and need the Logs Viewer and Cloud Run Viewer roles
+(=roles/logging.viewer= and =roles/run.viewer=, the second to find which
+revisions have traffic). =make logs= polls every few seconds, because
+streaming needs a gcloud component; Ctrl+C stops it. Request lines leave
+out the query string, since it can hold a user id. =make errors= counts
+requests by status, method and route (ids left out) and everything else
+by message, and covers every production revision in the window, not only
+the live one. It reads at most 5000 entries and says when it hits that.
+=scripts/test-logs= checks the formatting offline.
+
 * Example UI
 
 ** How it works

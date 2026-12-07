@@ -1,0 +1,39 @@
+#!/bin/sh
+# WARNING and worse from a Cloud Run service's logs, grouped by what they say,
+# newest group first: a count, the newest time, and the message. Requests are
+# grouped as STATUS METHOD route, with ids left out of the route. e.g.
+# `SINCE=2h PROJECT=my-project scripts/errors` (SINCE defaults to 1d).
+#
+# "Production" is every revision named like a deploy (service-<sha>, or
+# service-<sha>-<run> from CI; see `make deploy`) plus whichever have traffic now, not just the live one,
+# so a deploy partway through the window doesn't hide the lines before it.
+# Previews get generated names (service-00123-abc), so they stay out unless PREVIEW is set.
+# Read-only (see scripts/logs-common). Reads at most 5000 entries.
+set -eu
+# shellcheck source=logs-common
+. "$(dirname "$0")/logs-common"
+: "${SINCE:=1d}"
+limit=5000
+
+revisions="resource.labels.revision_name=~\"^$SERVICE-[0-9a-f]{7,}(-[0-9]+)?$\""
+if [ -n "$live" ]; then revisions="$revisions OR $(revisions_filter "$live")"; fi
+if [ -n "$preview_rev" ]; then revisions="$revisions OR $(revisions_filter "$preview_rev")"; fi
+# What the server writes to stderr has no severity, and that's where a crash
+# goes, so it's always included
+filter="$(base_filter "$revisions") AND (severity>=WARNING OR (severity=DEFAULT AND logName:\"stderr\"))"
+
+entries=$(mktemp)
+trap 'rm -f "$entries"' EXIT
+echo "Warnings and errors from the last $SINCE on $SERVICE ($PROJECT)${PREVIEW:+, including preview $PREVIEW}" >&2
+gcloud logging read "$filter" --project "$PROJECT" --freshness "$SINCE" --order desc --limit "$limit" --format json >"$entries"
+
+count=$(jq 'length' "$entries")
+if [ "$count" -eq 0 ]; then
+  echo "Nothing." >&2
+  exit 0
+fi
+echo "count  newest       severity message" >&2
+render errors <"$entries"
+if [ "$count" -ge "$limit" ]; then
+  echo "Hit the limit of $limit entries, so the oldest in the window are missing; use a shorter SINCE." >&2
+fi

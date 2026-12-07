@@ -1,0 +1,22 @@
+[
+  {"insertId":"a1","timestamp":"2026-12-06T10:00:01.500000Z","severity":"ERROR","logName":"projects/p/logs/run.googleapis.com%2Fstderr",
+   "jsonPayload":{"message":"Google Places failed: BadStatus 500","revision":"8388d6f","frontend":"4758470","kind":"search"}},
+  {"insertId":"a2","timestamp":"2026-12-06T10:00:02Z","severity":"WARNING","logName":"projects/p/logs/run.googleapis.com%2Fstdout",
+   "jsonPayload":{"message":"Google Places failed: BadStatus 500","revision":"8388d6f","frontend":"8388d6f"}},
+  {"insertId":"a3","timestamp":"2026-12-06T10:00:03Z","severity":"WARNING","textPayload":"Truncated response body.\nUsually a timeout."},
+  {"insertId":"a4","timestamp":"2026-12-06T10:00:04Z","severity":"WARNING","logName":"requests",
+   "httpRequest":{"status":404,"requestMethod":"POST","requestUrl":"https://trytender.ca/api/decision/sess-one?user=SECRETID","latency":"0.012s"}},
+  {"insertId":"a5","timestamp":"2026-12-06T10:00:05Z","severity":"WARNING","logName":"requests",
+   "httpRequest":{"status":404,"requestMethod":"POST","requestUrl":"https://trytender.ca/api/decision/sess-two/x","latency":"0.004s"}},
+  {"insertId":"a6","timestamp":"2026-12-06T10:00:06Z","severity":"INFO","logName":"requests",
+   "httpRequest":{"status":200,"requestMethod":"GET","requestUrl":"https://trytender.ca/api/addtosession/sess-one?user=SECRETID","latency":"1.5s"}},
+  {"insertId":"a7","timestamp":"2026-12-06T10:00:07Z","severity":"WARNING","logName":"requests",
+   "httpRequest":{"status":404,"requestMethod":"GET","requestUrl":"https://trytender.ca/sess-one?x=1","latency":"0s"}},
+  {"insertId":"a8","timestamp":"2026-12-06T10:00:08Z","severity":"WARNING","logName":"requests",
+   "httpRequest":{"status":404,"requestMethod":"GET","requestUrl":"https://trytender.ca/sess-two","latency":"0s"}},
+  {"insertId":"a9","timestamp":"2026-12-06T10:00:09Z","severity":"WARNING","logName":"requests",
+   "httpRequest":{"status":404,"requestMethod":"GET","requestUrl":"https://trytender.ca/","latency":"0s"}},
+  {"insertId":"b1","timestamp":"2026-12-06T10:00:10Z","severity":"INFO","jsonPayload":{"message":"Opened http://x/api/a?user=SECRETID&b=1"}},
+  {"insertId":"c1","timestamp":"2026-12-06T10:00:11Z","logName":"projects/p/logs/run.googleapis.com%2Fstderr","textPayload":"tender-server: SQLite3 returned ErrorBusy"},
+  {"insertId":"c2","timestamp":"2026-12-06T10:00:12Z","logName":"projects/p/logs/run.googleapis.com%2Fstdout","textPayload":"plain stdout, not an error"}
+]

@@ -1,0 +1,56 @@
+#!/bin/sh
+# Follows a Cloud Run service's logs: the app's own lines and the requests,
+# one line each, e.g. `PROJECT=my-project scripts/logs` for production (the
+# revisions with traffic) or `PREVIEW=my-branch scripts/logs` for a preview.
+# Starts with the last 50 lines, then polls every few seconds; Ctrl+C stops.
+# Read-only (see scripts/logs-common). Query strings are left out of request
+# paths, since they can hold user ids.
+#
+# `gcloud beta run services logs tail` would stream, but needs the
+# log-streaming component, so this polls `gcloud logging read`.
+set -eu
+# shellcheck source=logs-common
+. "$(dirname "$0")/logs-common"
+
+if [ -n "$PREVIEW" ]; then
+  followed=$preview_rev
+else
+  followed=$live
+fi
+if [ -z "$followed" ]; then
+  echo "no revision with traffic on $SERVICE" >&2
+  exit 1
+fi
+echo "Following $(printf '%s' "$followed" | paste -sd ' ' -) in $PROJECT${PREVIEW:+ (preview $PREVIEW)}; Ctrl+C to stop" >&2
+
+filter=$(base_filter "$(revisions_filter "$followed")")
+state=$(mktemp -d)
+trap 'rm -rf "$state"' EXIT
+trap 'exit 0' INT TERM
+: >"$state/seen"
+
+read_logs() {
+  gcloud logging read "$@" --project "$PROJECT" --format json
+}
+
+# The recent lines for context, oldest first
+read_logs "$filter" --freshness 1d --order desc --limit 50 >"$state/recent"
+jq 'reverse' "$state/recent" >"$state/batch"
+# Where polling starts when there was nothing recent
+since=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-1M +%Y-%m-%dT%H:%M:%SZ)
+while :; do
+  if [ -s "$state/batch" ]; then
+    # Entries seen in the last poll come back again from the overlap
+    jq --rawfile seen "$state/seen" '($seen | split("\n")) as $s | map(select(.insertId as $i | $s | index($i) | not))' "$state/batch" >"$state/new"
+    render lines <"$state/new"
+    next=$(render next <"$state/batch")
+    if [ -n "$next" ]; then since=$next; fi
+    render ids <"$state/batch" >"$state/seen"
+  fi
+  sleep 3
+  # A few seconds back, since entries can arrive late
+  if ! read_logs "$filter AND timestamp>=\"$since\"" --order asc --limit 1000 >"$state/batch" 2>"$state/err"; then
+    echo "(read failed, retrying: $(tail -n 1 "$state/err"))" >&2
+    : >"$state/batch"
+  fi
+done
