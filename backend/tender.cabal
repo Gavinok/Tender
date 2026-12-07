@@ -58,6 +58,7 @@ test-suite spec
                     , wai
                     , wai-extra
                     , http-types
+                    , http-client
                     , directory
                     , filepath
                     , aeson

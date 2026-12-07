@@ -3,7 +3,7 @@
 -- | Restaurants as sent to the frontend. They come fresh from a source
 -- | (Google Places, Yelp or OpenStreetMap) for each search and are not
 -- | stored, since Google's and Yelp's terms only allow keeping ids.
-module Restaurant (Restaurant (..), Source (..), Photo (..), PhotoSource (..), Author (..), Summary (..), Review (..), Loc (..), metres, RestaurantId (..), Price (..), PriceRange (..), priceRangeText, priceFromSymbol, maxMoreCategories) where
+module Restaurant (Restaurant (..), Source (..), Photo (..), PhotoSource (..), Author (..), Summary (..), Review (..), Loc (..), roughly, metres, RestaurantId (..), Price (..), PriceRange (..), priceRangeText, priceFromSymbol, maxMoreCategories) where
 
 import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (parseJSON), ToJSON (toJSON), object, withObject, (.:), (.=))
@@ -19,6 +19,18 @@ data Loc = Loc
     }
     deriving stock (Eq, Generic, Show)
     deriving anyclass (ToJSON)
+
+{- | Where, to the nearest hundredth of a degree (about a kilometre) as
+48.44,-123.38: enough to tell cities apart in the logs but not homes.
+-}
+roughly :: Loc -> String
+roughly (Loc lat lon) = hundredths lat ++ "," ++ hundredths lon
+  where
+    hundredths :: Double -> String
+    hundredths x =
+        let n = round (x * 100) :: Integer
+            (whole, frac) = abs n `divMod` 100
+         in (if n < 0 then "-" else "") ++ show whole ++ "." ++ (if frac < 10 then "0" else "") ++ show frac
 
 {- | Only real places: anything else would become the session's location and
 fail at every source, after counting against the search limits. aeson

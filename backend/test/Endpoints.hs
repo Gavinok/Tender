@@ -8,9 +8,9 @@ import Data.ByteString.Lazy.Char8 qualified as L8
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Network.HTTP.Types (methodGet, methodPost, status413)
+import Network.HTTP.Types (methodGet, methodPost, status413, status502)
 import Network.Wai (Application, RequestBodyLength (..), defaultRequest, requestBodyLength, requestMethod)
-import Network.Wai.Test (SRequest (..), runSession, setPath, srequest)
+import Network.Wai.Test (SRequest (..), runSession, setPath, simpleStatus, srequest)
 import System.Directory (createDirectory, getTemporaryDirectory)
 import System.FilePath ((</>))
 import System.IO (hClose, openTempFile)
@@ -19,11 +19,12 @@ import Test.Hspec.Wai
 import Test.Hspec.Wai.Matcher (MatchBody (..), bodyEquals)
 
 import App (Env (..), application, newLimitsWith, noLocationYet, sessionFull, siteLimitReached, visitorLimitReached)
-import Data.IORef (newIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Db (initDb, openPool)
-import Fetch (FetchError)
+import Fetch (FetchError (..))
 import Fixtures
+import Log (Logger)
 import Places (PlacesKey (..))
 import Presence (Activity (..), Person (..), newPresence)
 import Provider (Provider (..), Searched (..), onePage)
@@ -91,13 +92,17 @@ appLooking :: Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchErr
 appLooking = appFrom fake
 
 appFrom :: Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
-appFrom source searchCap photoCap static lookup' = do
+appFrom = appLogging (\_ _ -> pure ())
+
+-- | The same, with somewhere to send the log lines
+appLogging :: Logger -> Provider -> Int -> Int -> Maybe FilePath -> Maybe (Text -> IO (Either FetchError [Found])) -> IO Application
+appLogging logger source searchCap photoCap static lookup' = do
     db <- freshDb
     limits <- newLimitsWith searchCap photoCap
     pool <- openPool db
     presence <- newPresence
     more <- newIORef Map.empty
-    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits (\_ _ -> pure ()) presence lookup' more)
+    application (Env pool [source] (Just (PlacesKey "not a real key")) static limits logger presence lookup' more)
 
 app :: IO Application
 app = appWith 1000 1000 Nothing
@@ -350,6 +355,19 @@ spec = do
         it "counts place lookups against the daily search cap" $ do
             get "/api/places?q=kelowna" `shouldRespondWith` 200
             get "/api/places?q=kelowna" `shouldRespondWith` 429
+
+    describe "a failed place lookup" $
+        it "logs how long the text was, not the text" $ do
+            logged <- newIORef []
+            application' <- appLogging (\_ line -> modifyIORef' logged (line :)) fake 1000 1000 Nothing (Just (\_ -> pure (Left (ParseError "boom"))))
+            let req = (setPath defaultRequest "/api/places?q=12+Secret+Street"){requestMethod = methodGet}
+            resp <- runSession (srequest (SRequest req "")) application'
+            simpleStatus resp `shouldBe` status502
+            lines' <- readIORef logged
+            length lines' `shouldBe` 1
+            let line = concat lines'
+            line `shouldContain` "16 characters"
+            line `shouldNotContain` "Secret"
 
     with (appLooking 1000 1000 Nothing Nothing)
         $ it "can't look up places without a Google key"
