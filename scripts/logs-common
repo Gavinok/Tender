@@ -1,0 +1,45 @@
+# shellcheck shell=sh disable=SC2034
+# Shared by scripts/logs and scripts/errors, which source it. Only reads: it
+# runs `gcloud run services describe` and `gcloud logging read`, so it needs
+# roles/run.viewer as well as roles/logging.viewer.
+#
+# Wants PROJECT, REGION and SERVICE in the environment, and PREVIEW if a
+# preview's logs are wanted too. Sets $traffic (the service's traffic, as
+# JSON), $live (the revisions with traffic, one per line) and $preview_rev.
+
+: "${PROJECT:?no Google Cloud project: set PROJECT or run gcloud config set project <id>}"
+: "${REGION:=us-west1}"
+: "${SERVICE:=tender}"
+: "${PREVIEW:=}"
+here=$(dirname "$0")
+
+traffic=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format json | jq -c '.status.traffic') || {
+  echo "can't read service $SERVICE in $PROJECT (needs roles/run.viewer)" >&2
+  exit 1
+}
+live=$(printf '%s' "$traffic" | jq -r '.[] | select((.percent // 0) > 0) | .revisionName')
+
+preview_rev=
+if [ -n "$PREVIEW" ]; then
+  preview_rev=$(printf '%s' "$traffic" | jq -r --arg tag "$PREVIEW" '.[] | select(.tag == $tag) | .revisionName')
+  if [ -z "$preview_rev" ]; then
+    tags=$(printf '%s' "$traffic" | jq -r '[.[].tag | select(. != null)] | join(", ")')
+    echo "no preview tagged \"$PREVIEW\" on $SERVICE (tags: ${tags:-none})" >&2
+    exit 1
+  fi
+fi
+
+# A Logging filter matching a list of revisions, one name per line
+revisions_filter() {
+  printf '%s\n' "$1" | awk 'NF { printf "%s\"%s\"", (n++ ? " OR " : ""), $1 } END { if (!n) printf "\"\"" }' | sed 's/^/resource.labels.revision_name=(/; s/$/)/'
+}
+
+# Everything for the service, on its revisions
+base_filter() {
+  printf 'resource.type="cloud_run_revision" AND resource.labels.service_name="%s" AND (%s)' "$SERVICE" "$1"
+}
+
+# Format entries (a JSON array on stdin) with scripts/logs.jq
+render() {
+  jq -r --arg mode "$1" -f "$here/logs.jq"
+}

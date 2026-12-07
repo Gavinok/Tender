@@ -8,6 +8,10 @@
 # Deploying to Google Cloud Run (see README):
 #   make deploy-setup   once per project: services, image registry, the key as a secret
 #   make deploy         build, push and deploy the current checkout
+#   make logs           follow production's logs; PREVIEW=<tag> for a preview's
+#   make errors         the last day's warnings and errors, grouped; SINCE=2h to change
+#                       (logs and errors are read-only but need both roles/logging.viewer
+#                       and roles/run.viewer, the latter to find the live revisions)
 #
 # Ctrl+C stops both servers.
 
@@ -112,6 +116,15 @@ preview-url:
 	@gcloud run services describe $(SERVICE) --project $(PROJECT) --region $(REGION) \
 	  --format json | jq -r --arg tag "$(PREVIEW)" '.status.traffic[] | select(.tag == $$tag) | .url'
 
+# Read Cloud Run's logs (scripts/logs.jq formats them). SINCE is how far back
+# errors looks, as gcloud's --freshness takes it
+SINCE ?= 1d
+logs:
+	@PROJECT=$(PROJECT) REGION=$(REGION) SERVICE=$(SERVICE) PREVIEW=$(PREVIEW) scripts/logs
+
+errors:
+	@PROJECT=$(PROJECT) REGION=$(REGION) SERVICE=$(SERVICE) PREVIEW=$(PREVIEW) SINCE=$(SINCE) scripts/errors
+
 # Take a preview's URL away, e.g. when its branch is deleted
 remove-preview:
 	gcloud run services update-traffic $(SERVICE) --project $(PROJECT) --region $(REGION) --remove-tags $(PREVIEW)
@@ -146,4 +159,4 @@ deploy-ci-setup:
 	@echo "Provider: projects/$(PROJECT_NUMBER)/locations/global/workloadIdentityPools/github/providers/tender"
 	@echo "Deployer: $(DEPLOYER)"
 
-.PHONY: all dev phone test format deploy-setup deploy-secret image deploy deploy-preview preview-url remove-preview deploy-ci-setup
+.PHONY: all dev phone test format deploy-setup deploy-secret image deploy deploy-preview preview-url logs errors remove-preview deploy-ci-setup
