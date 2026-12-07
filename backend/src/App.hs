@@ -66,7 +66,7 @@ import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Db
-import Fetch (FetchError)
+import Fetch (FetchError, describeFetchError)
 import Limits (Counter, Limit (..), Recent, chargeNow, newCounter, newRecent, remaining, remember, seenRecently, trySpend)
 import Log (LogFormat (..), Logger, Severity (..), newLogger)
 import OpenStreetMap (openStreetMap)
@@ -469,7 +469,7 @@ app env = do
                     case found of
                         Right places -> json places
                         Left e -> do
-                            liftIO $ envLog env Warning ("Looking up " ++ show q ++ " failed: " ++ show e)
+                            liftIO $ envLog env Warning ("Looking up a place (" ++ show (T.length q) ++ " characters) failed: " ++ describeFetchError e)
                             errorResponse status502 "Couldn't look that up. Try again."
 
     -- Restaurants near the session's location, fresh for each person
@@ -550,7 +550,7 @@ app env = do
                     found <- liftIO $ photoUri key photo photoWidth
                     case found of
                         Left e -> do
-                            liftIO $ envLog env Warning $ "Photo " ++ T.unpack photo ++ " failed: " ++ show e
+                            liftIO $ envLog env Warning $ "Photo " ++ T.unpack photo ++ " failed: " ++ describeFetchError e
                             errorResponse status502 "Couldn't get the photo from Google"
                         Right uri -> do
                             -- Lets the browser reuse it for the rest of the session

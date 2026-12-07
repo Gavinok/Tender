@@ -14,16 +14,19 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Database.SQLite.Simple (Connection, Only (..), execute_, query_, withConnection)
 import Limits (Limit (..), left, rememberAt, seenAt, spend)
-import Network.HTTP.Simple (parseRequest_, setRequestHeaders)
+import Network.HTTP.Client (HttpExceptionContent (..))
+import Network.HTTP.Simple (HttpException (..), parseRequest_, setRequestHeaders)
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (ioProperty, (.&&.), (===))
 
 import Contract qualified
+import Data.IORef (modifyIORef, newIORef, readIORef)
 import Data.Set qualified as Set
 import Db hiding (restaurantId)
 import Endpoints qualified
-import Fetch (FetchError (..))
+import Fetch (FetchError (..), describeFetchError)
+
 import Fixtures
 import OpenStreetMap (nearest, parseOverpass)
 import Places
@@ -290,6 +293,56 @@ main = hspec $ do
             search [provider "down" (Left (ParseError "boom")), provider "empty" (Right [])] `shouldReturn` Just []
         it "fails when every source failed" $
             search [provider "down" (Left (ParseError "boom"))] `shouldReturn` Nothing
+
+    describe "logging a failed search" $ do
+        let exact = Loc 48.4394072 (-123.3790168)
+            yelp = parseRequest_ "GET https://api.yelp.com/v3/businesses/search?latitude=48.4394072&longitude=-123.3790168"
+            timeout' = Unreachable (HttpExceptionRequest yelp ResponseTimeout)
+            logsOf e = do
+                logged <- newIORef []
+                _ <- searchWithFallback (\m -> modifyIORef logged (m :)) [provider "yelp" (Left e)] (Search exact [] defaultRadius 0 (Just "tacos near 12 Secret St") Nothing Set.empty 1 Nothing)
+                concat <$> readIORef logged
+        it "rounds the location" $ do
+            line <- logsOf timeout'
+            line `shouldContain` "48.44,-123.38"
+            line `shouldNotContain` "48.4394"
+            line `shouldNotContain` "123.3790"
+        it "leaves out what was typed" $ do
+            line <- logsOf (BadStatus 500 "oops")
+            line `shouldContain` "craving set"
+            line `shouldNotContain` "Secret"
+        it "leaves out the query string of an unreachable source" $ do
+            line <- logsOf timeout'
+            line `shouldContain` "api.yelp.com"
+            line `shouldNotContain` "latitude"
+        it "rounds to the nearest, both ways" $ do
+            roughly (Loc 48.446 (-123.384)) `shouldBe` "48.45,-123.38"
+            roughly (Loc (-0.004) 0.1) `shouldBe` "0.00,0.10"
+            roughly (Loc (-33.8688) 151.2093) `shouldBe` "-33.87,151.21"
+
+    describe "describeFetchError" $ do
+        let yelp = parseRequest_ "GET https://api.yelp.com/v3/businesses/search?latitude=48.4394072&longitude=-123.3790168"
+            keyed = setRequestHeaders [("X-Goog-Api-Key", "SECRETKEY123")] (parseRequest_ "POST https://places.googleapis.com/v1/places:searchNearby?key=SECRETKEY123")
+        it "names the kind, host and path, never the query" $ do
+            let d = describeFetchError (Unreachable (HttpExceptionRequest yelp ResponseTimeout))
+            d `shouldContain` "ResponseTimeout"
+            d `shouldContain` "api.yelp.com/v3/businesses/search"
+            d `shouldNotContain` "48.4394072"
+            d `shouldNotContain` "latitude="
+        it "never shows the Google key" $ do
+            let d = describeFetchError (Unreachable (HttpExceptionRequest keyed ConnectionTimeout))
+            d `shouldContain` "places.googleapis.com"
+            d `shouldNotContain` "SECRETKEY123"
+        it "leaves out an invalid url" $
+            describeFetchError (Unreachable (InvalidUrlException "http://x/?latitude=48.4394072" "bad"))
+                `shouldNotContain` "48.4394072"
+        it "caps a long multi-line body onto one line" $ do
+            let d = describeFetchError (BadStatus 502 (L8.pack (unlines (replicate 100 "line of the error page"))))
+            d `shouldContain` "status 502"
+            length d `shouldSatisfy` (< 260)
+            lines d `shouldBe` [d]
+        it "caps a parse error" $
+            length (describeFetchError (ParseError (replicate 1000 'x'))) `shouldSatisfy` (< 330)
 
     describe "searching a ring" $ do
         let centre = Loc 48.43 (-123.35)

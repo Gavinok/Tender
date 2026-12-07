@@ -3,8 +3,8 @@ module Provider (Provider (..), Searched (..), onePage, searchWithFallback) wher
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Fetch (FetchError)
-import Restaurant (Restaurant (..), metres)
+import Fetch (FetchError, describeFetchError)
+import Restaurant (Restaurant (..), metres, roughly)
 import Vibe (More, Search (..))
 
 data Provider = Provider
@@ -35,8 +35,8 @@ searchWithFallback :: (String -> IO ()) -> [Provider] -> Search -> IO (Maybe Sea
 searchWithFallback warn providers l = go False providers
   where
     withDistance centre r = r{distance = Just (metres centre (location r))}
-    -- Without the places decided on, which can be dozens of ids
-    described = "near " ++ show (searchLoc l) ++ " within " ++ show (searchRadius l) ++ " m, past " ++ show (searchInner l) ++ " m, chips " ++ show (searchChips l) ++ ", craving " ++ show (searchCraving l) ++ ", ceiling " ++ show (searchCeiling l) ++ maybe "" (const ", for more") (searchFrom l)
+    -- Without the places decided on, which can be dozens of ids, or the craving (typed text)
+    described = "near " ++ roughly (searchLoc l) ++ " within " ++ show (searchRadius l) ++ " m, past " ++ show (searchInner l) ++ " m, chips " ++ show (searchChips l) ++ ", craving " ++ maybe "none" (const "set") (searchCraving l) ++ ", ceiling " ++ show (searchCeiling l) ++ maybe "" (const ", for more") (searchFrom l)
     go answered [] = pure (if answered then Just (Searched [] 0 Nothing) else Nothing)
     go answered (p : rest) = do
         found <- searchNear p l
@@ -46,5 +46,5 @@ searchWithFallback warn providers l = go False providers
                 warn $ T.unpack (providerName p) ++ " found nothing " ++ described
                 go True rest
             Left e -> do
-                warn $ T.unpack (providerName p) ++ " search " ++ described ++ " failed: " ++ show e
+                warn $ T.unpack (providerName p) ++ " search " ++ described ++ " failed: " ++ describeFetchError e
                 go answered rest
