@@ -1,7 +1,7 @@
 name: CI
 
-# Every push: checks the side that changed. master then deploys production
-# (previews are opt-in, see preview.yml).
+# Every push: checks each side the branch changes from master, not just the
+# push. master then deploys production (previews are opt-in, see preview.yml).
 on:
   push:
 
@@ -15,7 +15,10 @@ permissions:
   contents: read
 
 jobs:
-  # Which side changed, so the other side's checks can be skipped
+  # Which side the branch changed from master, so the other side's checks can
+  # be skipped. Not just the last push: a later backend-only push would
+  # otherwise skip the frontend checks of an earlier one, and the required ci
+  # check passes on skipped (how #265 merged with failing fit tests)
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -29,8 +32,9 @@ jobs:
       - uses: dorny/paths-filter@v4
         id: filter
         with:
-          # On a new branch, compare with master; otherwise with the last push
-          base: ${{ github.event.created && 'master' || github.event.before }}
+          # The merge-base with master, so everything the branch changes and
+          # none of master's newer changes. It fetches master itself.
+          base: master
           filters: |
             backend:
               - "backend/**"
@@ -160,7 +164,19 @@ jobs:
       # Whether each screen fits on a phone, in a real browser (make fit)
       - run: npx parcel build assets/index.html --dist-dir dist --public-url / --no-source-maps
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
+      - id: fit
+        run: npx playwright test
+      # What a failed fit test looked like. Anyone signed in to GitHub can
+      # download it; the tests only use the stand-in API, no secrets. Named
+      # by attempt, as a rerun can't upload over the first one's.
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.fit.outcome == 'failure'
+        with:
+          name: playwright-failure-${{ github.run_attempt }}
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          retention-days: 14
 
   # The one check branch protection requires: passes when everything that
   # needed to run passed, whichever side changed
