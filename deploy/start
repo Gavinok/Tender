@@ -34,8 +34,10 @@ restore() {
   timeout "$RESTORE_TIMEOUT" litestream restore -if-db-not-exists -if-replica-exists -o "$TENDER_DB" "$1"
 }
 
+# A restore that ran out of time leaves its partial download in .tmp, which
+# would take up memory on Cloud Run
 forget() {
-  rm -f "$TENDER_DB" "$TENDER_DB-wal" "$TENDER_DB-shm"
+  rm -f "$TENDER_DB" "$TENDER_DB.tmp" "$TENDER_DB-wal" "$TENDER_DB-shm"
 }
 
 # This revision's own copy can't be read: writing on top of it would mix two
