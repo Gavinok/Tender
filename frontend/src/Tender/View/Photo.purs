@@ -13,7 +13,9 @@ import Tender.Types (Restaurant, photoUrl)
 import Tender.View.Icon (Icon(..), icon)
 
 -- | One of the restaurant's photos filling an element with the given classes,
--- | or a placeholder for places without one
+-- | or a placeholder for places without one. The placeholder is the brand
+-- | blue rather than grey, so it reads as a card of ours and not an image
+-- | that failed to load; its faint icon is decoration.
 restaurantPhoto :: ∀ a. Restaurant -> Int -> String -> Html a
 restaurantPhoto r i classes = case index r.photos i >>= photoUrl of
   Just url -> HE.img [ HA.src url, HA.alt "", HA.class' ("object-cover " <> classes) ]

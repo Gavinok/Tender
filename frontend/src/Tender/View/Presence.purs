@@ -32,7 +32,7 @@ presenceStrip people =
 sessionButton :: ∀ a. Array Person -> a -> Html a
 sessionButton people open =
   HE.button
-    [ HA.class' "flex min-h-[2.75rem] items-center rounded-lg border-2 border-ink bg-white px-2 shadow-pop transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star"
+    [ HA.class' "flex min-h-[2.75rem] items-center rounded-lg border-2 border-ink bg-white px-2 shadow-pop transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-ink"
     , HA.onClick open
     , HA.createAttribute "aria-label" ("Session: " <> summary everyone)
     ]

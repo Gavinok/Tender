@@ -25,13 +25,13 @@ data Variant
 
 -- Full class names so Tailwind finds them in the bundle
 base :: String
-base = "inline-flex items-center justify-center gap-2 rounded-xl border-[3px] px-6 py-3 text-lg font-bold transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star"
+base = "inline-flex items-center justify-center gap-2 rounded-xl border-[3px] px-6 py-3 text-lg font-bold transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-ink"
 
 variantClasses :: Variant -> String
 variantClasses = case _ of
   Primary -> "border-ink bg-brand-500 text-white shadow-pop hover:bg-brand-600"
   Secondary -> "border-ink bg-white text-ink shadow-pop hover:bg-brand-50"
-  OnColour -> "border-white bg-white/20 text-white hover:bg-white/30"
+  OnColour -> "border-white bg-white/10 text-white hover:bg-white/15"
 
 content :: ∀ a. Maybe Icon -> String -> Array (Html a)
 content i label = foldMap (\x -> [ icon x "w-5 h-5" ]) i <> [ HE.text label ]
@@ -69,7 +69,7 @@ linkButton v i label url =
 iconButton :: ∀ a. { label :: String, icon :: Icon, classes :: String } -> a -> Html a
 iconButton r msg =
   HE.button
-    [ HA.class' ("grid place-items-center rounded-2xl border-[3px] border-ink shadow-pop transition duration-150 hover:scale-105 active:scale-90 focus:outline-none focus-visible:ring-4 focus-visible:ring-star " <> r.classes)
+    [ HA.class' ("grid place-items-center rounded-2xl border-[3px] border-ink shadow-pop transition duration-150 hover:scale-105 active:scale-90 focus:outline-none focus-visible:ring-4 focus-visible:ring-star focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-ink " <> r.classes)
     , HA.onClick msg
     , HA.title r.label
     , HA.createAttribute "aria-label" r.label

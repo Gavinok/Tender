@@ -62,7 +62,7 @@ vibeEditor changesLeft draft =
           , HA.checked (draft.ceiling == most)
           , HA.onClick (Session (EditCeiling most))
           ]
-      , HE.span [ HA.class' (option (draft.ceiling == most) <> " cursor-pointer peer-focus-visible:ring-4 peer-focus-visible:ring-star") ]
+      , HE.span [ HA.class' (option (draft.ceiling == most) <> " cursor-pointer peer-focus-visible:ring-4 peer-focus-visible:ring-star peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ink") ]
           (marked (draft.ceiling == most) label)
       ]
   -- Any number of chips, so each is a toggle that says whether it's on
@@ -82,7 +82,7 @@ vibeEditor changesLeft draft =
       , HE.input
           [ HA.type' "text"
           , HA.id cravingField
-          , HA.class' "h-11 rounded-lg border-2 border-ink bg-white px-3 placeholder:text-ink/50"
+          , HA.class' "h-11 rounded-lg border-2 border-ink bg-white px-3 placeholder:text-ink/60"
           , HA.placeholder "What are you in the mood for?"
           , HA.value draft.craving
           , HA.onInput (Session <<< EditCraving)
