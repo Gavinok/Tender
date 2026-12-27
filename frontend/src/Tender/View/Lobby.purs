@@ -114,7 +114,7 @@ vibeBox l@{ vibe } on =
         [ HE.label
             [ HA.id "vibe-box"
             , HA.createAttribute "for" "craving"
-            , HA.class' $ "flex min-h-[2.75rem] cursor-text items-center gap-1.5 rounded-xl border-2 border-ink bg-white px-2 py-1.5 text-left shadow-pop focus-within:ring-4 focus-within:ring-star "
+            , HA.class' $ "flex min-h-[2.75rem] cursor-text items-center gap-1.5 rounded-xl border-2 border-ink bg-white px-2 py-1.5 text-left shadow-pop focus-within:ring-4 focus-within:ring-star focus-within:outline focus-within:outline-[3px] focus-within:outline-offset-4 focus-within:outline-ink "
                 <> if vibeOpen then "flex-wrap" else "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden tall:flex-wrap tall:overflow-visible"
             ]
             ([ priceToken, cravingToken ] <> map token chosen <> [ input ])
@@ -158,7 +158,7 @@ vibeBox l@{ vibe } on =
   priceToken =
     HE.span
       [ HA.key "price"
-      , HA.class' $ "relative flex h-8 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border-2 border-ink pl-2 pr-1.5 text-sm font-bold focus-within:ring-4 focus-within:ring-star "
+      , HA.class' $ "relative flex h-8 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-lg border-2 border-ink pl-2 pr-1.5 text-sm font-bold focus-within:ring-4 focus-within:ring-star focus-within:outline focus-within:outline-[3px] focus-within:outline-offset-4 focus-within:outline-ink "
           <> if isJust vibe.ceiling then "bg-brand-500 text-white" else "bg-white text-ink"
       ]
       ( [ HE.text (maybe "Any price" (\d -> "Under $" <> show d) vibe.ceiling) ]
@@ -186,7 +186,7 @@ vibeBox l@{ vibe } on =
       [ HA.key "input"
       , HA.type' "text"
       , HA.id "craving"
-      , HA.class' "h-8 min-w-[8rem] flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-ink/50 disabled:text-ink/70"
+      , HA.class' "h-8 min-w-[8rem] flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-ink/60 disabled:text-ink/70"
       , HA.placeholder (if null chosen && not (isJust vibe.craving) then "What are you in the mood for?" else "Anything else?")
       , HA.value (guard vibeOpen draft)
       , HA.onFocus on.open

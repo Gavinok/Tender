@@ -73,9 +73,11 @@ celebration :: ∀ a. Restaurant -> a -> Html a
 celebration r continue =
   -- Scrolls if it must, and is centred only when it fits (m-auto below):
   -- centring with justify-center pushed the heading off the top, out of
-  -- reach, on a phone with Safari's bars showing
+  -- reach, on a phone with Safari's bars showing. The brand blue darkens
+  -- downwards; brand-500 at the top still gives white text 4.5:1, which
+  -- brand-400 didn't.
   HE.div
-    [ HA.class' "fixed inset-0 z-20 flex overflow-y-auto overflow-x-hidden bg-gradient-to-b from-brand-400 to-brand-600 px-6 text-center text-white"
+    [ HA.class' "fixed inset-0 z-20 flex overflow-y-auto overflow-x-hidden bg-gradient-to-b from-brand-500 to-brand-700 px-6 text-center text-white"
     , HA.createAttribute "role" "dialog"
     , HA.createAttribute "aria-modal" "true"
     , HA.createAttribute "aria-label" "It's a match"
@@ -84,7 +86,7 @@ celebration r continue =
     , HE.div [ HA.class' "m-auto flex flex-col items-center gap-5 py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]" ]
         -- One line, as big as the width allows
         [ HE.p [ HA.class' "animate-pop whitespace-nowrap text-[min(3.75rem,13vw)] leading-none font-display drop-shadow-lg" ] [ HE.text "It's a match!" ]
-        , HE.p [ HA.class' "text-lg font-bold text-white/90" ] [ HE.text "Everyone's hungry for" ]
+        , HE.p [ HA.class' "text-lg font-bold" ] [ HE.text "Everyone's hungry for" ]
         -- The tilt is on a wrapper since the entrance animation ends at no transform
         , HE.div [ HA.class' "rotate-2" ]
             [ HE.div [ HA.class' "w-64 animate-card-in rounded-3xl border-[3px] border-ink bg-white p-3 text-ink shadow-card" ]

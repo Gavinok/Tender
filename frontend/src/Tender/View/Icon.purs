@@ -1,5 +1,8 @@
 -- | Inline SVG icons, drawn on a 24x24 grid in the style of Lucide (ISC
--- | licensed). Size and colour come from the classes passed in.
+-- | licensed). Size and colour come from the classes passed in. Each one
+-- | stands for its action or thing (heart to like, utensils for a place),
+-- | and the stroke is heavier than Lucide's 2 to hold its own next to the
+-- | 2-3px ink outlines.
 module Tender.View.Icon (Icon(..), icon) where
 
 import Prelude

@@ -231,7 +231,7 @@ actionBar :: ∀ a. { nope :: a, like :: a, undo :: Maybe a, undoLabel :: String
 actionBar { nope, like, undo, undoLabel } =
   HE.div [ HA.class' "flex items-center justify-center gap-6" ]
     [ HE.button
-        ( [ HA.class' "grid h-11 w-11 place-items-center rounded-xl border-2 border-ink bg-white text-ink shadow-pop transition active:translate-y-0.5 active:shadow-none disabled:opacity-30 disabled:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star"
+        ( [ HA.class' "grid h-11 w-11 place-items-center rounded-xl border-2 border-ink bg-white text-ink shadow-pop transition active:translate-y-0.5 active:shadow-none disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-ink"
           , HA.title undoLabel
           , HA.createAttribute "aria-label" undoLabel
           , HA.disabled (isNothing undo)

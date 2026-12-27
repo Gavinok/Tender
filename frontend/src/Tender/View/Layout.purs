@@ -21,7 +21,7 @@ wordmark =
 matchBadge :: ∀ a. Int -> a -> Html a
 matchBadge n open =
   HE.button
-    [ HA.class' "flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-ink bg-white px-3 font-bold text-brand-600 shadow-pop transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star"
+    [ HA.class' "flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-ink bg-white px-3 font-bold text-brand-600 shadow-pop transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-ink"
     , HA.onClick open
     , HA.createAttribute "aria-label" (show n <> if n == 1 then " match" else " matches")
     ]
@@ -31,7 +31,7 @@ matchBadge n open =
 newSessionButton :: ∀ a. a -> Html a
 newSessionButton start =
   HE.button
-    [ HA.class' "flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-ink bg-white px-3 font-bold text-ink shadow-pop transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star"
+    [ HA.class' "flex min-h-[2.75rem] items-center gap-1 rounded-lg border-2 border-ink bg-white px-3 font-bold text-ink shadow-pop transition active:translate-y-0.5 active:shadow-none focus:outline-none focus-visible:ring-4 focus-visible:ring-star focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-ink"
     , HA.onClick start
     , HA.title "Start a new session"
     , HA.createAttribute "aria-label" "Start a new session"
