@@ -23,8 +23,15 @@ log() {
   printf '{"severity":"%s","message":"%s"}\n' "$1" "$2"
 }
 
+# Cloud Run gives up on an instance that isn't listening within its startup
+# probe's time (240 s by default), and with Cloud Storage unreachable a
+# restore keeps retrying for far longer than that (still waiting after 15
+# minutes in a local test). So each restore gets this long, and running out
+# counts as failing, which the steps below already handle.
+RESTORE_TIMEOUT=${TENDER_RESTORE_TIMEOUT:-60}
+
 restore() {
-  litestream restore -if-db-not-exists -if-replica-exists -o "$TENDER_DB" "$1"
+  timeout "$RESTORE_TIMEOUT" litestream restore -if-db-not-exists -if-replica-exists -o "$TENDER_DB" "$1"
 }
 
 forget() {
