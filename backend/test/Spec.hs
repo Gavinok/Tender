@@ -2,6 +2,9 @@
 
 module Main (main) where
 
+import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (finally)
 import Data.Aeson (Value (Array, Null, String), eitherDecode, object, toJSON)
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (Parser, Value (Object), parseEither)
@@ -15,6 +18,8 @@ import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Database.SQLite.Simple (Connection, Only (..), execute_, query_, withConnection)
 import Limits (Limit (..), left, rememberAt, seenAt, spend)
 import Network.HTTP.Simple (parseRequest_, setRequestHeaders)
+import System.Directory (createDirectoryIfMissing, getTemporaryDirectory, removePathForcibly)
+import System.FilePath ((</>))
 import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck (ioProperty, (.&&.), (===))
@@ -36,6 +41,18 @@ import Yelp (parseYelp)
 
 withTestDb :: (Connection -> IO a) -> IO a
 withTestDb act = withConnection ":memory:" $ \conn -> initSchema conn >> act conn
+
+{- | A database in a file, in WAL mode as the server runs it, with a pool of
+connections so tests can write from more than one at a time
+-}
+withFileDb :: (DbPool -> IO a) -> IO a
+withFileDb act = do
+    tmp <- getTemporaryDirectory
+    name <- sessionIdText <$> newSessionId
+    let dir = tmp </> ("tender-test-" <> T.unpack name)
+        path = dir </> "test.db"
+    createDirectoryIfMissing True dir
+    (initDb path >> openPool path >>= act) `finally` removePathForcibly dir
 
 -- | Create a session with the given number of users
 sessionWith :: Connection -> Int -> IO (SessionId, [UserId])
@@ -504,6 +521,22 @@ main = hspec $ do
             (s, _) <- sessionWith conn 0
             setPlace conn s (Just fernwood)
             sessionLocation conn s (Just (Loc 51.04 (-114.1))) `shouldReturn` Just (Loc 48.43 (-123.34))
+        it "waits for another write in progress rather than failing" $ withFileDb $ \pool -> do
+            (s, _) <- withConn pool (`sessionWith` 0)
+            held <- newEmptyMVar
+            released <- newEmptyMVar
+            -- Someone else's write holds the lock while this one reads and then writes
+            _ <- forkIO $ withConn pool $ \other -> do
+                execute_ other "BEGIN IMMEDIATE"
+                putMVar held ()
+                threadDelay 200000
+                _ <- sessionWith other 1
+                execute_ other "COMMIT"
+                putMVar released ()
+            takeMVar held
+            withConn pool (\conn -> setPlace conn s (Just fernwood))
+            takeMVar released
+            withConn pool (`getPlace` s) `shouldReturn` Just fernwood
         it "can't change once someone has started" $ withTestDb $ \conn -> do
             (s, _) <- sessionWith conn 0
             _ <- sessionLocation conn s (Just (Loc 51.04 (-114.1)))

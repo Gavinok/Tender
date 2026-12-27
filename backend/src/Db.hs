@@ -184,10 +184,11 @@ getPlace conn s =
         <$> query conn "SELECT name, latitude, longitude FROM session_places WHERE session = ?" (Only s)
 
 {- | Set where the group is eating, or with Nothing go back to their own
-locations. Like the vibe, it locks once someone starts swiping.
+locations. Like the vibe, it locks once someone starts swiping. It reads
+and then writes, so like setVibe it takes the write lock up front.
 -}
 setPlace :: Connection -> U.SessionId -> Maybe Place -> IO ()
-setPlace conn s place = withTransaction conn $ do
+setPlace conn s place = withImmediateTransaction conn $ do
     (_, locked) <- getVibe conn s
     unless locked $ case place of
         Nothing -> execute conn "DELETE FROM session_places WHERE session = ?" (Only s)

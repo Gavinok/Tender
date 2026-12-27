@@ -46,6 +46,8 @@ executable tender
 test-suite spec
     import:           shared
     type:             exitcode-stdio-1.0
+    -- Like the server, so a test's threads run while another waits on SQLite
+    ghc-options:      -threaded
     hs-source-dirs:   test
     main-is:          Spec.hs
     other-modules:    Contract, Endpoints, Fixtures, Properties
